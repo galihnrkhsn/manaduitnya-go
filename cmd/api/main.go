@@ -4,10 +4,12 @@ import (
 	"log"
 	"manaduitnya-go/internal/config"
 	"manaduitnya-go/internal/database"
+	"manaduitnya-go/internal/mailer"
 	"manaduitnya-go/internal/middleware"
 	"manaduitnya-go/internal/user"
 	"manaduitnya-go/pkg/response"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	chimiddleware "github.com/go-chi/chi/v5/middleware"
@@ -30,6 +32,7 @@ func main() {
 		AllowedOrigins:   []string{"http://localhost:5173", "https://*"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		ExposedHeaders:   []string{"X-Refreshed-Token"},
 		AllowCredentials: true,
 	}))
 
@@ -37,20 +40,35 @@ func main() {
 		response.Success(w, http.StatusOK, "API OK", nil)
 	})
 
-	userHandler := user.NewHandler(user.NewService(db, cfg.JWTSecret, cfg.JWTExpireHours))
+	userHandler := user.NewHandler(user.NewService(db, user.ServiceConfig{
+		JWTSecret:      cfg.JWTSecret,
+		JWTExpireHours: cfg.JWTExpireHours,
+		VerifyTTL:      time.Duration(cfg.EmailVerifyTTLMinutes) * time.Minute,
+	}, mailer.New(mailer.Config{
+		Host:     cfg.SMTPHost,
+		Port:     cfg.SMTPPort,
+		Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword,
+		From:     cfg.SMTPFrom,
+		FromName: cfg.SMTPFromName,
+	})))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
 			r.Post("/register", userHandler.Register)
 			r.Post("/login", userHandler.Login)
+			r.Post("/verify-email", userHandler.VerifyEmail)
+			r.Post("/resend-verification", userHandler.ResendVerification)
 		})
 
 		r.Group(func(r chi.Router) {
-			r.Use(middleware.AuthJWT(cfg.JWTSecret))
-			r.Get("/users/me", userHandler.GetProfile)
-			r.Put("/users/me", userHandler.UpdateProfile)
-			r.Put("/users/me/password", userHandler.ChangePassword)
-			r.Post("/users/me/shortcut-key", userHandler.RegenerateShortcutKey)
+			r.Use(middleware.AuthJWT(db, cfg.JWTSecret, cfg.JWTExpireHours, cfg.SessionIdleHours))
+			r.Route("/users", func(r chi.Router) {
+				r.Get("/me", userHandler.GetProfile)
+				r.Put("/me", userHandler.UpdateProfile)
+				r.Put("/me/password", userHandler.ChangePassword)
+				r.Post("/me/shortcut-key", userHandler.RegenerateShortcutKey)
+			})
 		})
 	})
 

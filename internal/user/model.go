@@ -2,18 +2,18 @@ package user
 
 import "time"
 
-// RoleUser adalah peran default pemilik akun pada sistem keuangan pribadi.
 const RoleUser = "USER"
 
 type User struct {
-	ID             string    `db:"id" json:"id"`
-	Name           string    `db:"name" json:"name"`
-	Email          string    `db:"email" json:"email"`
-	Username       string    `db:"username" json:"username"`
-	Password       string    `db:"password" json:"-"`
-	ShortcutApiKey string    `db:"shortcut_api_key" json:"shortcut_api_key"`
-	CreatedAt      time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+	ID              string     `db:"id" json:"id"`
+	Name            string     `db:"name" json:"name"`
+	Email           string     `db:"email" json:"email"`
+	Username        string     `db:"username" json:"username"`
+	Password        string     `db:"password" json:"-"`
+	ShortcutApiKey  string     `db:"shortcut_api_key" json:"shortcut_api_key"`
+	EmailVerifiedAt *time.Time `db:"email_verified_at" json:"email_verified_at"`
+	CreatedAt       time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time  `db:"updated_at" json:"updated_at"`
 }
 
 type UserRegisterRequest struct {
@@ -28,17 +28,28 @@ type UserLoginRequest struct {
 	Password string `json:"password"`
 }
 
-// UserUpdateRequest memakai string kosong sebagai penanda "tidak diubah",
-// sehingga payload parsial tetap aman untuk data lama.
 type UserUpdateRequest struct {
 	Name     string `json:"name"`
-	Email    string `json:"email"`
 	Username string `json:"username"`
 }
 
 type UserChangePasswordRequest struct {
 	OldPassword string `json:"old_password"`
 	NewPassword string `json:"new_password"`
+}
+
+type VerifyEmailRequest struct {
+	Email string `json:"email"`
+	Code  string `json:"code"`
+}
+
+type ResendVerificationRequest struct {
+	Email string `json:"email"`
+}
+
+type RegisterResponse struct {
+	Email            string `json:"email"`
+	VerificationSent bool   `json:"verification_sent"`
 }
 
 type ShortcutKeyResponse struct {

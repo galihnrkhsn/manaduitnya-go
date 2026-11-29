@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log"
 	"net/mail"
 	"strings"
+	"time"
 
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/jwt"
@@ -23,15 +25,17 @@ const (
 )
 
 var (
-	ErrUserNotFound       = errors.New("user tidak ditemukan")
-	ErrInvalidCredentials = errors.New("username/email atau password salah")
-	ErrEmailTaken         = errors.New("email sudah terdaftar")
-	ErrUsernameTaken      = errors.New("username sudah digunakan")
-	ErrPasswordMismatch   = errors.New("password lama tidak sesuai")
+	ErrUserNotFound                 = errors.New("user tidak ditemukan")
+	ErrInvalidCredentials           = errors.New("username/email atau password salah")
+	ErrEmailTaken                   = errors.New("email sudah terdaftar")
+	ErrUsernameTaken                = errors.New("username sudah digunakan")
+	ErrPasswordMismatch             = errors.New("password lama tidak sesuai")
+	ErrEmailNotVerified             = errors.New("email belum dikonfirmasi, cek kotak masuk email Anda")
+	ErrEmailAlreadyVerified         = errors.New("email sudah dikonfirmasi")
+	ErrVerificationCodeInvalid      = errors.New("kode konfirmasi tidak valid atau sudah kedaluwarsa")
+	ErrVerificationAttemptsExceeded = errors.New("terlalu banyak percobaan kode konfirmasi, silakan minta kode baru")
 )
 
-// ValidationError menandai kesalahan input sehingga handler dapat
-// memetakannya ke HTTP 400 tanpa mencocokkan pesan error.
 type ValidationError struct {
 	Message string
 }
@@ -40,24 +44,37 @@ func (e *ValidationError) Error() string {
 	return e.Message
 }
 
+type ServiceConfig struct {
+	JWTSecret      string
+	JWTExpireHours int
+	VerifyTTL      time.Duration
+}
+
 type Service struct {
 	db             *sqlx.DB
 	jwtSecret      string
 	jwtExpireHours int
+	verifyTTL      time.Duration
+	mailer         Mailer
 }
 
-func NewService(db *sqlx.DB, jwtSecret string, jwtExpireHours int) *Service {
+func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer) *Service {
+	verifyTTL := cfg.VerifyTTL
+	if verifyTTL <= 0 {
+		verifyTTL = 15 * time.Minute
+	}
+
 	return &Service{
 		db:             db,
-		jwtSecret:      jwtSecret,
-		jwtExpireHours: jwtExpireHours,
+		jwtSecret:      cfg.JWTSecret,
+		jwtExpireHours: cfg.JWTExpireHours,
+		verifyTTL:      verifyTTL,
+		mailer:         mailer,
 	}
 }
 
-// Register membuat user baru, menyimpan password dalam bentuk bcrypt,
-// lalu langsung menerbitkan access token (auto-login).
-func (s *Service) Register(ctx context.Context, req UserRegisterRequest) (*AuthResponse, error) {
-	name := strings.TrimSpace(req.Name)
+func (s *Service) Register(ctx context.Context, req UserRegisterRequest) (*RegisterResponse, error) {
+	name := strings.ToUpper(strings.TrimSpace(req.Name))
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	username := strings.ToLower(strings.TrimSpace(req.Username))
 
@@ -79,26 +96,38 @@ func (s *Service) Register(ctx context.Context, req UserRegisterRequest) (*AuthR
 		return nil, apperror.Wrap(err)
 	}
 
+	verifyCode, err := generateVerificationCode()
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	verifyHash, err := bcrypt.GenerateFromPassword([]byte(verifyCode), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+	verifyExpiresAt := time.Now().Add(s.verifyTTL)
+
 	var u User
 	err = s.db.QueryRowxContext(ctx, `
-		INSERT INTO users (name, email, username, password, shortcut_api_key)
-		VALUES ($1, $2, $3, $4, $5)
-		RETURNING id, name, email, username, password, shortcut_api_key, created_at, updated_at`,
-		name, email, username, string(hash), shortcutKey,
+		INSERT INTO users (name, email, username, password, shortcut_api_key,
+			email_verification_token, email_verification_expires_at, email_verification_attempts, last_activity_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 0, NOW())
+		RETURNING id, name, email, username, password, shortcut_api_key, email_verified_at, created_at, updated_at`,
+		name, email, username, string(hash), shortcutKey, string(verifyHash), verifyExpiresAt,
 	).StructScan(&u)
 	if err != nil {
 		return nil, s.translateUniqueError(err)
 	}
 
-	token, err := s.issueToken(u)
-	if err != nil {
-		return nil, err
+	verificationSent := true
+	if err := s.sendVerificationEmail(ctx, u, verifyCode, verifyExpiresAt); err != nil {
+		verificationSent = false
+		log.Printf("gagal mengirim email konfirmasi ke %s: %v", u.Email, err)
 	}
 
-	return &AuthResponse{Token: token, User: u}, nil
+	return &RegisterResponse{Email: u.Email, VerificationSent: verificationSent}, nil
 }
 
-// Login menerima username atau email pada field yang sama.
 func (s *Service) Login(ctx context.Context, req UserLoginRequest) (*AuthResponse, error) {
 	identifier := strings.ToLower(strings.TrimSpace(req.Username))
 	if identifier == "" || req.Password == "" {
@@ -107,7 +136,7 @@ func (s *Service) Login(ctx context.Context, req UserLoginRequest) (*AuthRespons
 
 	var u User
 	err := s.db.GetContext(ctx, &u, `
-		SELECT id, name, email, username, password, shortcut_api_key, created_at, updated_at
+		SELECT id, name, email, username, password, shortcut_api_key, email_verified_at, created_at, updated_at
 		FROM users
 		WHERE lower(username) = $1 OR lower(email) = $1
 		LIMIT 1`, identifier)
@@ -122,6 +151,14 @@ func (s *Service) Login(ctx context.Context, req UserLoginRequest) (*AuthRespons
 		return nil, apperror.Wrap(ErrInvalidCredentials)
 	}
 
+	if u.EmailVerifiedAt == nil {
+		return nil, apperror.Wrap(ErrEmailNotVerified)
+	}
+
+	if _, err := s.db.ExecContext(ctx, `UPDATE users SET last_activity_at = NOW() WHERE id = $1`, u.ID); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
 	token, err := s.issueToken(u)
 	if err != nil {
 		return nil, err
@@ -133,7 +170,7 @@ func (s *Service) Login(ctx context.Context, req UserLoginRequest) (*AuthRespons
 func (s *Service) GetProfile(ctx context.Context, userID string) (*User, error) {
 	var u User
 	err := s.db.GetContext(ctx, &u, `
-		SELECT id, name, email, username, password, shortcut_api_key, created_at, updated_at
+		SELECT id, name, email, username, password, shortcut_api_key, email_verified_at, created_at, updated_at
 		FROM users
 		WHERE id = $1`, userID)
 	if err != nil {
@@ -146,26 +183,21 @@ func (s *Service) GetProfile(ctx context.Context, userID string) (*User, error) 
 	return &u, nil
 }
 
-// UpdateProfile hanya mengubah field yang dikirim (string tidak kosong).
 func (s *Service) UpdateProfile(ctx context.Context, userID string, req UserUpdateRequest) (*User, error) {
-	name := strings.TrimSpace(req.Name)
-	email := strings.ToLower(strings.TrimSpace(req.Email))
+	name := strings.ToUpper(strings.TrimSpace(req.Name))
 	username := strings.ToLower(strings.TrimSpace(req.Username))
 
-	if name == "" && email == "" && username == "" {
+	if name == "" && username == "" {
 		return nil, apperror.Wrap(&ValidationError{Message: "tidak ada data yang diubah"})
 	}
 	if name != "" && len(name) < minNameLength {
 		return nil, apperror.Wrap(&ValidationError{Message: fmt.Sprintf("nama minimal %d karakter", minNameLength)})
 	}
-	if email != "" && !isValidEmail(email) {
-		return nil, apperror.Wrap(&ValidationError{Message: "format email tidak valid"})
-	}
 	if username != "" && len(username) < minUsernameLength {
 		return nil, apperror.Wrap(&ValidationError{Message: fmt.Sprintf("username minimal %d karakter", minUsernameLength)})
 	}
 
-	if err := s.ensureUniqueExcept(ctx, userID, email, username); err != nil {
+	if err := s.ensureUniqueExcept(ctx, userID, username); err != nil {
 		return nil, err
 	}
 
@@ -173,12 +205,11 @@ func (s *Service) UpdateProfile(ctx context.Context, userID string, req UserUpda
 	err := s.db.QueryRowxContext(ctx, `
 		UPDATE users SET
 			name = COALESCE(NULLIF($1, ''), name),
-			email = COALESCE(NULLIF($2, ''), email),
-			username = COALESCE(NULLIF($3, ''), username),
+			username = COALESCE(NULLIF($2, ''), username),
 			updated_at = NOW()
-		WHERE id = $4
-		RETURNING id, name, email, username, password, shortcut_api_key, created_at, updated_at`,
-		name, email, username, userID,
+		WHERE id = $3
+		RETURNING id, name, email, username, password, shortcut_api_key, email_verified_at, created_at, updated_at`,
+		name, username, userID,
 	).StructScan(&u)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -227,9 +258,6 @@ func (s *Service) ChangePassword(ctx context.Context, userID string, req UserCha
 	return nil
 }
 
-// RegenerateShortcutKey membuat ulang API key yang dipakai iOS Shortcuts,
-// sehingga key lama otomatis tidak berlaku. Panjang key 64 karakter
-// (kolom shortcut_api_key varchar(64)).
 func (s *Service) RegenerateShortcutKey(ctx context.Context, userID string) (*ShortcutKeyResponse, error) {
 	newKey, err := jwt.GenerateRefreshToken()
 	if err != nil {
@@ -249,6 +277,160 @@ func (s *Service) RegenerateShortcutKey(ctx context.Context, userID string) (*Sh
 	}
 
 	return &ShortcutKeyResponse{ShortcutApiKey: shortcutKey}, nil
+}
+
+func (s *Service) VerifyEmail(ctx context.Context, req VerifyEmailRequest) (*User, error) {
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	code := strings.TrimSpace(req.Code)
+
+	if email == "" || !isValidEmail(email) {
+		return nil, apperror.Wrap(&ValidationError{Message: "format email tidak valid"})
+	}
+	if code == "" {
+		return nil, apperror.Wrap(&ValidationError{Message: "kode konfirmasi wajib diisi"})
+	}
+	if !isVerificationCodeFormat(code) {
+		return nil, apperror.Wrap(ErrVerificationCodeInvalid)
+	}
+
+	var (
+		userID     string
+		verifiedAt *time.Time
+		codeHash   *string
+		codeExpiry *time.Time
+		attempts   int
+	)
+	err := s.db.QueryRowxContext(ctx, `
+		SELECT id, email_verified_at, email_verification_token,
+			email_verification_expires_at, email_verification_attempts
+		FROM users
+		WHERE lower(email) = $1
+		LIMIT 1`, email,
+	).Scan(&userID, &verifiedAt, &codeHash, &codeExpiry, &attempts)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.Wrap(ErrVerificationCodeInvalid)
+		}
+		return nil, apperror.Wrap(err)
+	}
+
+	if verifiedAt != nil {
+		return nil, apperror.Wrap(ErrEmailAlreadyVerified)
+	}
+	if codeHash == nil || *codeHash == "" || codeExpiry == nil || !codeExpiry.After(time.Now()) {
+		return nil, apperror.Wrap(ErrVerificationCodeInvalid)
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(*codeHash), []byte(code)); err != nil {
+		return nil, s.recordFailedVerificationAttempt(ctx, userID, attempts)
+	}
+
+	var u User
+	err = s.db.QueryRowxContext(ctx, `
+		UPDATE users SET
+			email_verified_at = NOW(),
+			email_verification_token = NULL,
+			email_verification_expires_at = NULL,
+			email_verification_attempts = 0,
+			updated_at = NOW()
+		WHERE id = $1
+			AND email_verified_at IS NULL
+		RETURNING id, name, email, username, password, shortcut_api_key, email_verified_at, created_at, updated_at`,
+		userID,
+	).StructScan(&u)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.Wrap(ErrEmailAlreadyVerified)
+		}
+		return nil, apperror.Wrap(err)
+	}
+
+	return &u, nil
+}
+
+func (s *Service) recordFailedVerificationAttempt(ctx context.Context, userID string, attempts int) error {
+	attempts++
+
+	if attempts >= verificationMaxAttempts {
+		if _, err := s.db.ExecContext(ctx, `
+			UPDATE users SET
+				email_verification_token = NULL,
+				email_verification_expires_at = NULL,
+				email_verification_attempts = 0,
+				updated_at = NOW()
+			WHERE id = $1`, userID); err != nil {
+			return apperror.Wrap(err)
+		}
+		return apperror.Wrap(ErrVerificationAttemptsExceeded)
+	}
+
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE users SET email_verification_attempts = $1, updated_at = NOW()
+		WHERE id = $2`, attempts, userID); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	return apperror.Wrap(ErrVerificationCodeInvalid)
+}
+
+func (s *Service) ResendVerification(ctx context.Context, req ResendVerificationRequest) error {
+	email := strings.ToLower(strings.TrimSpace(req.Email))
+	if email == "" || !isValidEmail(email) {
+		return apperror.Wrap(&ValidationError{Message: "format email tidak valid"})
+	}
+
+	var u User
+	err := s.db.GetContext(ctx, &u, `
+		SELECT id, name, email, username, password, shortcut_api_key, email_verified_at, created_at, updated_at
+		FROM users
+		WHERE lower(email) = $1
+		LIMIT 1`, email)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return apperror.Wrap(err)
+	}
+	if u.EmailVerifiedAt != nil {
+		return apperror.Wrap(ErrEmailAlreadyVerified)
+	}
+
+	verifyCode, err := generateVerificationCode()
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	verifyHash, err := bcrypt.GenerateFromPassword([]byte(verifyCode), bcrypt.DefaultCost)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	verifyExpiresAt := time.Now().Add(s.verifyTTL)
+
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE users SET
+			email_verification_token = $1,
+			email_verification_expires_at = $2,
+			email_verification_attempts = 0,
+			updated_at = NOW()
+		WHERE id = $3`,
+		string(verifyHash), verifyExpiresAt, u.ID,
+	); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	if err := s.sendVerificationEmail(ctx, u, verifyCode, verifyExpiresAt); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	return nil
+}
+
+func (s *Service) sendVerificationEmail(ctx context.Context, u User, code string, expiresAt time.Time) error {
+	if s.mailer == nil {
+		log.Printf("[email] mailer belum dikonfigurasi, kode konfirmasi untuk %s: %s", u.Email, code)
+		return nil
+	}
+
+	return s.mailer.SendVerificationEmail(ctx, u.Email, u.Name, code, expiresAt)
 }
 
 func (s *Service) issueToken(u User) (string, error) {
@@ -279,16 +461,7 @@ func (s *Service) ensureUnique(ctx context.Context, email, username string) erro
 	return nil
 }
 
-func (s *Service) ensureUniqueExcept(ctx context.Context, userID, email, username string) error {
-	if email != "" {
-		var exists bool
-		if err := s.db.GetContext(ctx, &exists, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(email) = $1 AND id <> $2)`, email, userID); err != nil {
-			return apperror.Wrap(err)
-		}
-		if exists {
-			return apperror.Wrap(ErrEmailTaken)
-		}
-	}
+func (s *Service) ensureUniqueExcept(ctx context.Context, userID, username string) error {
 
 	if username != "" {
 		var exists bool
@@ -303,8 +476,6 @@ func (s *Service) ensureUniqueExcept(ctx context.Context, userID, email, usernam
 	return nil
 }
 
-// translateUniqueError menangani balapan (race) saat dua request mendaftar
-// bersamaan: constraint unik PostgreSQL diterjemahkan ke error domain.
 func (s *Service) translateUniqueError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -347,5 +518,3 @@ func isValidEmail(email string) bool {
 	addr, err := mail.ParseAddress(email)
 	return err == nil && addr.Address == email
 }
-
-

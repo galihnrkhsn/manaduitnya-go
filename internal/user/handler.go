@@ -3,6 +3,7 @@ package user
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"manaduitnya-go/internal/middleware"
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/response"
@@ -17,7 +18,6 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// Register menangani POST /api/v1/auth/register.
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req UserRegisterRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -31,10 +31,40 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response.Success(w, http.StatusCreated, "Registrasi berhasil", res)
+	response.Success(w, http.StatusCreated, "Registrasi berhasil, silakan masukkan kode konfirmasi yang dikirim ke email Anda", res)
 }
 
-// Login menangani POST /api/v1/auth/login.
+func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
+	var req VerifyEmailRequest
+	if err := decodeJSON(r, &req); err != nil {
+		response.Error(w, http.StatusBadRequest, err)
+		return
+	}
+
+	u, err := h.svc.VerifyEmail(r.Context(), req)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+
+	response.Success(w, http.StatusOK, "Email berhasil dikonfirmasi, silakan login", u)
+}
+
+func (h *Handler) ResendVerification(w http.ResponseWriter, r *http.Request) {
+	var req ResendVerificationRequest
+	if err := decodeJSON(r, &req); err != nil {
+		response.Error(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := h.svc.ResendVerification(r.Context(), req); err != nil {
+		writeError(w, err)
+		return
+	}
+
+	response.Success(w, http.StatusOK, "Jika email terdaftar dan belum dikonfirmasi, kode konfirmasi sudah dikirim ulang", nil)
+}
+
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	var req UserLoginRequest
 	if err := decodeJSON(r, &req); err != nil {
@@ -51,7 +81,6 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	response.Success(w, http.StatusOK, "Login berhasil", res)
 }
 
-// GetProfile menangani GET /api/v1/users/me (butuh Bearer token).
 func (h *Handler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserId(r.Context())
 	if userID == "" {
@@ -68,7 +97,6 @@ func (h *Handler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	response.Success(w, http.StatusOK, "Profil pengguna", u)
 }
 
-// UpdateProfile menangani PUT /api/v1/users/me.
 func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserId(r.Context())
 	if userID == "" {
@@ -91,7 +119,6 @@ func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	response.Success(w, http.StatusOK, "Profil berhasil diperbarui", u)
 }
 
-// ChangePassword menangani PUT /api/v1/users/me/password.
 func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserId(r.Context())
 	if userID == "" {
@@ -113,7 +140,6 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	response.Success(w, http.StatusOK, "Password berhasil diubah", nil)
 }
 
-// RegenerateShortcutKey menangani POST /api/v1/users/me/shortcut-key.
 func (h *Handler) RegenerateShortcutKey(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserId(r.Context())
 	if userID == "" {
@@ -135,28 +161,26 @@ func decodeJSON(r *http.Request, dst interface{}) error {
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(dst); err != nil {
-		return apperror.New("payload JSON tidak valid")
+		return apperror.New(fmt.Sprintf("payload JSON tidak valid: %v", err))
 	}
 	return nil
 }
 
-// writeError menerjemahkan error domain dari service menjadi HTTP status.
 func writeError(w http.ResponseWriter, err error) {
 	var validationErr *ValidationError
 
 	switch {
 	case errors.As(err, &validationErr):
 		response.Error(w, http.StatusBadRequest, err)
-	case errors.Is(err, ErrInvalidCredentials):
+	case errors.Is(err, ErrInvalidCredentials), errors.Is(err, ErrEmailNotVerified):
 		response.Error(w, http.StatusUnauthorized, err)
 	case errors.Is(err, ErrUserNotFound):
 		response.Error(w, http.StatusNotFound, err)
-	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrUsernameTaken):
+	case errors.Is(err, ErrEmailTaken), errors.Is(err, ErrUsernameTaken), errors.Is(err, ErrEmailAlreadyVerified):
 		response.Error(w, http.StatusConflict, err)
-	case errors.Is(err, ErrPasswordMismatch):
+	case errors.Is(err, ErrPasswordMismatch), errors.Is(err, ErrVerificationCodeInvalid), errors.Is(err, ErrVerificationAttemptsExceeded):
 		response.Error(w, http.StatusBadRequest, err)
 	default:
 		response.Error(w, http.StatusInternalServerError, err)
 	}
 }
-

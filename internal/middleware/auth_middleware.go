@@ -2,11 +2,16 @@ package middleware
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/jwt"
 	"manaduitnya-go/pkg/response"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/jmoiron/sqlx"
 )
 
 type contextKey string
@@ -15,8 +20,15 @@ const (
 	UserIDKey   contextKey = "user_id"
 	UserRoleKey contextKey = "user_role"
 )
+const RefreshedTokenHeader = "X-Refreshed-Token"
 
-func AuthJWT(JWTSecret string) func(http.Handler) http.Handler {
+func AuthJWT(db *sqlx.DB, jwtSecret string, expireHours int, idleHours int) func(http.Handler) http.Handler {
+	if idleHours <= 0 {
+		idleHours = expireHours
+	}
+	idleDuration := time.Duration(idleHours) * time.Hour
+	refreshWindow := idleDuration / 2
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			authHeader := r.Header.Get("Authorization")
@@ -26,7 +38,7 @@ func AuthJWT(JWTSecret string) func(http.Handler) http.Handler {
 			}
 
 			tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-			claims, err := jwt.ValidateToken(tokenStr, JWTSecret)
+			claims, err := jwt.ValidateToken(tokenStr, jwtSecret)
 			if err != nil {
 				response.Error(w, http.StatusUnauthorized, err)
 				return
@@ -34,6 +46,36 @@ func AuthJWT(JWTSecret string) func(http.Handler) http.Handler {
 			if claims == nil {
 				response.Error(w, http.StatusUnauthorized, apperror.New("token tidak valid"))
 				return
+			}
+
+			var lastActivity time.Time
+			err = db.GetContext(r.Context(), &lastActivity, `SELECT last_activity_at FROM users WHERE id = $1`, claims.UserID)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					response.Error(w, http.StatusUnauthorized, apperror.New("sesi tidak valid, silakan login ulang"))
+					return
+				}
+				response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+				return
+			}
+
+			if time.Since(lastActivity) > idleDuration {
+				response.Error(w, http.StatusUnauthorized, apperror.New("sesi berakhir karena tidak ada aktivitas, silakan login ulang"))
+				return
+			}
+
+			if _, err := db.ExecContext(r.Context(), `
+				UPDATE users SET last_activity_at = NOW()
+				WHERE id = $1 AND last_activity_at < NOW() - INTERVAL '1 minute'`, claims.UserID); err != nil {
+				response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+				return
+			}
+
+			if claims.ExpiresAt != nil && time.Until(claims.ExpiresAt.Time) < refreshWindow {
+				if newToken, err := jwt.GenerateToken(claims.UserID, claims.Role, jwtSecret, expireHours); err == nil {
+					w.Header().Set(RefreshedTokenHeader, newToken)
+					w.Header().Set("Access-Control-Expose-Headers", RefreshedTokenHeader)
+				}
 			}
 
 			ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
@@ -58,7 +100,6 @@ func GetUserRole(ctx context.Context) string {
 	return ""
 }
 
-// RequireRole membatasi akses endpoint berdasarkan peran (OWNER, ADMIN, CASHIER, WAREHOUSE).
 func RequireRole(roles ...string) func(http.Handler) http.Handler {
 	allowed := make(map[string]struct{}, len(roles))
 	for _, role := range roles {
