@@ -15,7 +15,7 @@ import (
 )
 
 // Config adalah konfigurasi SMTP. Jika Host kosong, mailer berjalan dalam mode
-// development: email tidak dikirim dan tautan verifikasi hanya ditulis ke log server.
+// development: email tidak dikirim dan kode verifikasi hanya ditulis ke log server.
 type Config struct {
 	Host     string
 	Port     int
@@ -44,34 +44,34 @@ func (m *SMTPMailer) Enabled() bool {
 	return strings.TrimSpace(m.cfg.Host) != ""
 }
 
-// SendVerificationEmail mengirim email berisi tautan konfirmasi pendaftaran.
-func (m *SMTPMailer) SendVerificationEmail(ctx context.Context, to, name, link string, expiresAt time.Time) error {
-	subject := "Konfirmasi Email Akun Manaduitnya"
+func (m *SMTPMailer) SendVerificationEmail(ctx context.Context, to, name, code string, expiresAt time.Time) error {
+	subject := "Kode Konfirmasi Email Akun Manaduitnya"
 	expiredAt := expiresAt.Format("02 Jan 2006 15:04 MST")
 
 	textBody := fmt.Sprintf(`Halo %s,
 
 Terima kasih sudah mendaftar di Manaduitnya.
-Buka tautan berikut untuk mengonfirmasi alamat email Anda:
+Masukkan kode berikut pada halaman konfirmasi email:
 
 %s
 
-Tautan ini berlaku sampai %s. Jika Anda tidak merasa mendaftar, abaikan email ini.
+Kode ini berlaku sampai %s. Jangan bagikan kode ini kepada siapa pun.
+Jika Anda tidak merasa mendaftar, abaikan email ini.
 
 Salam,
-Tim Manaduitnya`, name, link, expiredAt)
+Tim Manaduitnya`, name, code, expiredAt)
 
 	htmlBody := fmt.Sprintf(`<p>Halo <strong>%s</strong>,</p>
 <p>Terima kasih sudah mendaftar di <strong>Manaduitnya</strong>.</p>
-<p>Klik tombol berikut untuk mengonfirmasi alamat email Anda:</p>
-<p><a href="%s" style="display:inline-block;padding:12px 20px;background:#2563eb;color:#ffffff;border-radius:6px;text-decoration:none;">Konfirmasi Email</a></p>
-<p>Atau buka tautan ini: <a href="%s">%s</a></p>
-<p>Tautan ini berlaku sampai %s. Jika Anda tidak merasa mendaftar, abaikan email ini.</p>
+<p>Masukkan kode berikut pada halaman konfirmasi email:</p>
+<p style="font-size:28px;font-weight:bold;letter-spacing:6px;">%s</p>
+<p>Kode ini berlaku sampai %s. Jangan bagikan kode ini kepada siapa pun.</p>
+<p>Jika Anda tidak merasa mendaftar, abaikan email ini.</p>
 <p>Salam,<br/>Tim Manaduitnya</p>`,
-		html.EscapeString(name), link, link, link, expiredAt)
+		html.EscapeString(name), html.EscapeString(code), expiredAt)
 
 	if !m.Enabled() {
-		log.Printf("[email] SMTP belum dikonfigurasi, link verifikasi untuk %s: %s", to, link)
+		log.Printf("[email] SMTP belum dikonfigurasi, kode konfirmasi untuk %s: %s", to, code)
 		return nil
 	}
 
@@ -88,7 +88,6 @@ func (m *SMTPMailer) send(ctx context.Context, to, subject, textBody, htmlBody s
 		err  error
 	)
 	if m.cfg.Port == 465 {
-		// Port 465 memakai TLS implisit, port lain memakai STARTTLS.
 		conn, err = tls.DialWithDialer(dialer, "tcp", addr, tlsConfig)
 	} else {
 		conn, err = dialer.DialContext(ctx, "tcp", addr)
