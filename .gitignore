@@ -1,0 +1,42 @@
+# === Environment & rahasia ===
+# .env berisi kredensial DB dan JWT_SECRET, jangan pernah di-commit.
+.env
+.env.*
+!.env.example
+
+# === Hasil build Go ===
+# Binary hasil `go build` di root (mis. dari ./cmd/api)
+/api
+/api.exe
+/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# File test & profil
+*.test
+*.out
+*.cover
+*.prof
+coverage.*
+
+# === File sementara ===
+/tmp/
+/.tmp/
+*.log
+
+# === IDE & editor ===
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# === OS ===
+.DS_Store
+Thumbs.db
+desktop.ini
+
+Spesifikasi Rancangan Sistem Pencatatan Keuangan Pribadi.pdf
