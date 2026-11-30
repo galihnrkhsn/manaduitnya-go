@@ -33,3 +33,22 @@ type WalletUpdateRequest struct {
 type WalletResponse struct {
 	Wallet Wallet `json:"wallet"`
 }
+
+type WalletFilter struct {
+	Page   int    `json:"page"`
+	Limit  int    `json:"limit"`
+	Search string `json:"search"`
+	Type   string `json:"type"`
+}
+
+type PaginationMeta struct {
+	CurrentPage int `json:"current_page"`
+	Limit       int `json:"limit"`
+	TotalItems  int `json:"total_items"`
+	TotalPages  int `json:"total_pages"`
+}
+
+type PaginatedWallets struct {
+	Wallets []Wallet       `json:"wallets"`
+	Meta    PaginationMeta `json:"meta"`
+}

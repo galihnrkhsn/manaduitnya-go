@@ -4,11 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"math"
 	"strings"
 
 	"manaduitnya-go/pkg/apperror"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -53,19 +54,72 @@ func (s *Service) Create(ctx context.Context, userID string, req WalletCreateReq
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apperror.Wrap(ErrNameTaken)
 		}
-		return nil, s.translateUniqueError(err)
+		return nil, apperror.Wrap(err)
 	}
 
 	return &w, nil
 }
 
-func (s *Service) translateUniqueError(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		switch {
-		case strings.Contains(pgErr.ConstraintName, "name"):
-			return apperror.Wrap(ErrNameTaken)
-		}
+func (s *Service) GetAll(ctx context.Context, userID string, filter WalletFilter) (*PaginatedWallets, error) {
+	if filter.Page <= 0 {
+		filter.Page = 1
 	}
-	return apperror.Wrap(err)
+	if filter.Limit <= 0 {
+		filter.Limit = 10
+	}
+	if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+
+	conditions := []string{"user_id = $1", "is_active = true"}
+	args := []any{userID}
+
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		args = append(args, "%"+search+"%")
+		conditions = append(conditions, fmt.Sprintf("(name ILIKE $%d OR balance::text ILIKE $%d)", len(args), len(args)))
+	}
+
+	if walletType := strings.TrimSpace(filter.Type); walletType != "" {
+		args = append(args, walletType)
+		conditions = append(conditions, fmt.Sprintf("type = $%d", len(args)))
+	}
+
+	whereClause := "WHERE " + strings.Join(conditions, " AND ")
+
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM wallets %s", whereClause)
+	var totalItems int
+	if err := s.db.GetContext(ctx, &totalItems, countQuery, args...); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	offset := (filter.Page - 1) * filter.Limit
+	args = append(args, filter.Limit, offset)
+
+	dataQuery := fmt.Sprintf(`
+		SELECT id, name, type, balance, is_liquid, created_at, updated_at
+		FROM wallets
+		%s
+		ORDER BY created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereClause, len(args)-1, len(args))
+
+	wallets := []Wallet{}
+	if err := s.db.SelectContext(ctx, &wallets, dataQuery, args...); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	totalPages := 0
+	if totalItems > 0 {
+		totalPages = int(math.Ceil(float64(totalItems) / float64(filter.Limit)))
+	}
+
+	return &PaginatedWallets{
+		Wallets: wallets,
+		Meta: PaginationMeta{
+			CurrentPage: filter.Page,
+			Limit:       filter.Limit,
+			TotalItems:  totalItems,
+			TotalPages:  totalPages,
+		},
+	}, nil
 }
