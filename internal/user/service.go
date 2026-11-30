@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"manaduitnya-go/pkg/apperror"
 
@@ -39,12 +38,6 @@ type ValidationError struct {
 
 func (e *ValidationError) Error() string {
 	return e.Message
-}
-
-type ServiceConfig struct {
-	JWTSecret      string
-	JWTExpireHours int
-	VerifyTTL      time.Duration
 }
 
 type Service struct {
