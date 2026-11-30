@@ -8,6 +8,7 @@ import (
 	"manaduitnya-go/internal/mailer"
 	"manaduitnya-go/internal/middleware"
 	"manaduitnya-go/internal/user"
+	"manaduitnya-go/internal/wallet"
 	"manaduitnya-go/pkg/response"
 	"net/http"
 	"time"
@@ -57,6 +58,7 @@ func main() {
 	}, mailClient))
 
 	userHandler := user.NewHandler(user.NewService(db))
+	walletHandler := wallet.NewHandler(wallet.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -73,6 +75,10 @@ func main() {
 				r.Get("/me", userHandler.GetProfile)
 				r.Put("/me", userHandler.UpdateProfile)
 				r.Put("/me/password", userHandler.ChangePassword)
+			})
+
+			r.Route("/wallets", func(r chi.Router) {
+				r.Post("/create", walletHandler.Create)
 			})
 		})
 	})
