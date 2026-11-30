@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"manaduitnya-go/internal/auth"
+	"manaduitnya-go/internal/category"
 	"manaduitnya-go/internal/config"
 	"manaduitnya-go/internal/database"
 	"manaduitnya-go/internal/mailer"
@@ -59,6 +60,7 @@ func main() {
 
 	userHandler := user.NewHandler(user.NewService(db))
 	walletHandler := wallet.NewHandler(wallet.NewService(db))
+	categoryHandler := category.NewHandler(category.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -81,6 +83,10 @@ func main() {
 				r.Post("/create", walletHandler.Create)
 				r.Get("/", walletHandler.GetAll)
 				r.Patch("/{id}/update", walletHandler.Update)
+			})
+
+			r.Route("/categories", func(r chi.Router) {
+				r.Post("/create", categoryHandler.Create)
 			})
 		})
 	})
