@@ -123,3 +123,65 @@ func (s *Service) GetAll(ctx context.Context, userID string, filter WalletFilter
 		},
 	}, nil
 }
+
+func (s *Service) Update(ctx context.Context, userID, walletID string, req WalletUpdateRequest) (*Wallet, error) {
+	if req.Name == nil && req.Type == nil && req.IsActive == nil && req.IsLiquid == nil {
+		return nil, apperror.New("tidak ada data yang diubah")
+	}
+
+	var name *string
+	if req.Name != nil {
+		trimmed := strings.ToUpper(strings.TrimSpace(*req.Name))
+		if trimmed == "" {
+			return nil, apperror.New("nama dompet tidak boleh kosong")
+		}
+		name = &trimmed
+	}
+
+	if req.Type != nil {
+		switch *req.Type {
+		case "BANK", "EWALLET", "MERCHANT_WALLET", "CASH":
+		default:
+			return nil, apperror.New("tipe dompet tidak valid")
+		}
+	}
+
+	var w Wallet
+	err := s.db.QueryRowxContext(ctx, `
+		UPDATE wallets
+		SET name = COALESCE($1, name),
+			type = COALESCE($2, type),
+			is_liquid = COALESCE($3, is_liquid),
+			is_active = COALESCE($4, is_active),
+			updated_at = NOW()
+		WHERE id = $5
+		AND user_id = $6
+		RETURNING id, name, type, balance, is_liquid, is_active, created_at, updated_at
+	`, name, req.Type, req.IsLiquid, req.IsActive, walletID, userID).StructScan(&w)
+
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.New("Dompet tidak ditemukan")
+		}
+		return nil, apperror.Wrap(err)
+	}
+
+	return &w, nil
+}
+
+func (s *Service) GetByID(ctx context.Context, walletID, userID string) (*Wallet, error) {
+	var w Wallet
+	err := s.db.GetContext(ctx, &w, `
+		SELECT id, user_id, name, type, balance, is_liquid, is_active, created_at, updated_at
+		FROM wallets
+		WHERE id = $1
+		AND user_id = $2
+	`, walletID, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.New("dompet tidak ditemukan")
+		}
+		return nil, err
+	}
+	return &w, nil
+}

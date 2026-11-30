@@ -80,6 +80,7 @@ func main() {
 			r.Route("/wallets", func(r chi.Router) {
 				r.Post("/create", walletHandler.Create)
 				r.Get("/", walletHandler.GetAll)
+				r.Patch("/{id}/update", walletHandler.Update)
 			})
 		})
 	})

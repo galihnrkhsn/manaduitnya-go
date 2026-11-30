@@ -23,11 +23,10 @@ type WalletCreateRequest struct {
 }
 
 type WalletUpdateRequest struct {
-	Name     string           `json:"name"`
-	Type     string           `json:"type"`
-	Balance  *decimal.Decimal `json:"balance"`
-	IsLiquid bool             `json:"is_liquid"`
-	IsActive bool             `json:"is_active"`
+	Name     *string `json:"name"`
+	Type     *string `json:"type"`
+	IsLiquid *bool   `json:"is_liquid"`
+	IsActive *bool   `json:"is_active"`
 }
 
 type WalletResponse struct {
