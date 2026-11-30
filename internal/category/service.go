@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"manaduitnya-go/pkg/apperror"
+	"math"
 	"strings"
 
 	"github.com/jmoiron/sqlx"
@@ -52,4 +54,68 @@ func (s *Service) Create(ctx context.Context, userID string, req CategoriCreateR
 	}
 
 	return &c, nil
+}
+
+func (s *Service) GetAll(ctx context.Context, userID string, filter CategoryFilter) (*PaginatedCategories, error) {
+	if filter.Page <= 0 {
+		filter.Page = 1
+	}
+	if filter.Limit <= 0 {
+		filter.Limit = 10
+	}
+	if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+
+	conditions := []string{"user_id = $1"}
+	args := []any{userID}
+
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		args = append(args, "%"+search+"%")
+		conditions = append(conditions, fmt.Sprintf("(name ILIKE $%d)", len(args)))
+	}
+
+	if categoryType := strings.TrimSpace(filter.Type); categoryType != "" {
+		args = append(args, categoryType)
+		conditions = append(conditions, fmt.Sprintf("(type = $%d)", len(args)))
+	}
+
+	whereClause := "WHERE " + strings.Join(conditions, " AND ")
+
+	countQuery := fmt.Sprintf("SELECT COUNT(*) FROM categories %s", whereClause)
+	var totalItems int
+	if err := s.db.GetContext(ctx, &totalItems, countQuery, args...); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	offset := (filter.Page - 1) * filter.Limit
+	args = append(args, filter.Limit, offset)
+
+	dataQuery := fmt.Sprintf(`
+		SELECT id, user_id, name, type, icon, color, is_essential, created_at
+		FROM categories
+		%s
+		ORDER BY created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereClause, len(args)-1, len(args))
+
+	categories := []Category{}
+	if err := s.db.SelectContext(ctx, &categories, dataQuery, args...); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	totalPages := 0
+	if totalItems > 0 {
+		totalPages = int(math.Ceil(float64(totalItems) / float64(filter.Limit)))
+	}
+
+	return &PaginatedCategories{
+		Categories: categories,
+		Meta: PaginationMeta{
+			CurrentPage: filter.Page,
+			Limit:       filter.Limit,
+			TotalItems:  totalItems,
+			TotalPages:  totalPages,
+		},
+	}, nil
 }

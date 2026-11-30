@@ -87,6 +87,7 @@ func main() {
 
 			r.Route("/categories", func(r chi.Router) {
 				r.Post("/create", categoryHandler.Create)
+				r.Get("/", categoryHandler.GetAll)
 			})
 		})
 	})

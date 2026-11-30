@@ -6,6 +6,7 @@ import (
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/response"
 	"net/http"
+	"strconv"
 )
 
 type Handler struct {
@@ -36,4 +37,32 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.Success(w, http.StatusOK, "berhasil", category)
+}
+
+func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("token tidak valid"))
+		return
+	}
+
+	query := r.URL.Query()
+	page, _ := strconv.Atoi(query.Get("page"))
+	limit, _ := strconv.Atoi(query.Get("limit"))
+	search := query.Get("search")
+	_type := query.Get("type")
+
+	filter := CategoryFilter{
+		Page:   page,
+		Limit:  limit,
+		Search: search,
+		Type:   _type,
+	}
+
+	result, err := h.svc.GetAll(r.Context(), userID, filter)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", result)
 }

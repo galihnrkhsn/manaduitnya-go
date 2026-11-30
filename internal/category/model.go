@@ -41,7 +41,7 @@ type PaginationMeta struct {
 	TotalPages  int `json:"total_pages"`
 }
 
-type PaginatedWallets struct {
-	Category []Category     `json:"categories"`
-	Meta     PaginationMeta `json:"meta"`
+type PaginatedCategories struct {
+	Categories []Category     `json:"categories"`
+	Meta       PaginationMeta `json:"meta"`
 }
