@@ -16,18 +16,6 @@ type User struct {
 	UpdatedAt       time.Time  `db:"updated_at" json:"updated_at"`
 }
 
-type UserRegisterRequest struct {
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
-type UserLoginRequest struct {
-	Username string `json:"username"`
-	Password string `json:"password"`
-}
-
 type UserUpdateRequest struct {
 	Name     string `json:"name"`
 	Username string `json:"username"`
@@ -36,24 +24,6 @@ type UserUpdateRequest struct {
 type UserChangePasswordRequest struct {
 	OldPassword string `json:"old_password"`
 	NewPassword string `json:"new_password"`
-}
-
-type VerifyEmailRequest struct {
-	Email string `json:"email"`
-	Code  string `json:"code"`
-}
-
-type ResendVerificationRequest struct {
-	Email string `json:"email"`
-}
-
-type RegisterResponse struct {
-	Email            string `json:"email"`
-	VerificationSent bool   `json:"verification_sent"`
-}
-
-type ShortcutKeyResponse struct {
-	ShortcutApiKey string `json:"shortcut_api_key"`
 }
 
 type AuthResponse struct {

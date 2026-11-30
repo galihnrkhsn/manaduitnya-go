@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"manaduitnya-go/internal/auth"
 	"manaduitnya-go/internal/config"
 	"manaduitnya-go/internal/database"
 	"manaduitnya-go/internal/mailer"
@@ -40,25 +41,30 @@ func main() {
 		response.Success(w, http.StatusOK, "API OK", nil)
 	})
 
-	userHandler := user.NewHandler(user.NewService(db, user.ServiceConfig{
-		JWTSecret:      cfg.JWTSecret,
-		JWTExpireHours: cfg.JWTExpireHours,
-		VerifyTTL:      time.Duration(cfg.EmailVerifyTTLMinutes) * time.Minute,
-	}, mailer.New(mailer.Config{
+	mailClient := mailer.New(mailer.Config{
 		Host:     cfg.SMTPHost,
 		Port:     cfg.SMTPPort,
 		Username: cfg.SMTPUsername,
 		Password: cfg.SMTPPassword,
 		From:     cfg.SMTPFrom,
 		FromName: cfg.SMTPFromName,
-	})))
+	})
+
+	authHandler := auth.NewHandler(auth.NewService(db, auth.ServiceConfig{
+		JWTSecret:      cfg.JWTSecret,
+		JWTExpireHours: cfg.JWTExpireHours,
+		VerifyTTL:      time.Duration(cfg.EmailVerifyTTLMinutes) * time.Minute,
+	}, mailClient))
+
+	userHandler := user.NewHandler(user.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
-			r.Post("/register", userHandler.Register)
-			r.Post("/login", userHandler.Login)
-			r.Post("/verify-email", userHandler.VerifyEmail)
-			r.Post("/resend-verification", userHandler.ResendVerification)
+			r.Post("/register", authHandler.Register)
+			r.Post("/login", authHandler.Login)
+			r.Post("/verify-email", authHandler.VerifyEmail)
+			r.Post("/resend-verification", authHandler.ResendVerification)
+			r.Post("/shortcut-key", authHandler.RegenerateShortcutKey)
 		})
 
 		r.Group(func(r chi.Router) {
@@ -67,7 +73,6 @@ func main() {
 				r.Get("/me", userHandler.GetProfile)
 				r.Put("/me", userHandler.UpdateProfile)
 				r.Put("/me/password", userHandler.ChangePassword)
-				r.Post("/me/shortcut-key", userHandler.RegenerateShortcutKey)
 			})
 		})
 	})

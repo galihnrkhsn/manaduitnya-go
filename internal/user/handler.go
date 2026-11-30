@@ -18,69 +18,6 @@ func NewHandler(svc *Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
-	var req UserRegisterRequest
-	if err := decodeJSON(r, &req); err != nil {
-		response.Error(w, http.StatusBadRequest, err)
-		return
-	}
-
-	res, err := h.svc.Register(r.Context(), req)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	response.Success(w, http.StatusCreated, "Registrasi berhasil, silakan masukkan kode konfirmasi yang dikirim ke email Anda", res)
-}
-
-func (h *Handler) VerifyEmail(w http.ResponseWriter, r *http.Request) {
-	var req VerifyEmailRequest
-	if err := decodeJSON(r, &req); err != nil {
-		response.Error(w, http.StatusBadRequest, err)
-		return
-	}
-
-	u, err := h.svc.VerifyEmail(r.Context(), req)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	response.Success(w, http.StatusOK, "Email berhasil dikonfirmasi, silakan login", u)
-}
-
-func (h *Handler) ResendVerification(w http.ResponseWriter, r *http.Request) {
-	var req ResendVerificationRequest
-	if err := decodeJSON(r, &req); err != nil {
-		response.Error(w, http.StatusBadRequest, err)
-		return
-	}
-
-	if err := h.svc.ResendVerification(r.Context(), req); err != nil {
-		writeError(w, err)
-		return
-	}
-
-	response.Success(w, http.StatusOK, "Jika email terdaftar dan belum dikonfirmasi, kode konfirmasi sudah dikirim ulang", nil)
-}
-
-func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	var req UserLoginRequest
-	if err := decodeJSON(r, &req); err != nil {
-		response.Error(w, http.StatusBadRequest, err)
-		return
-	}
-
-	res, err := h.svc.Login(r.Context(), req)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	response.Success(w, http.StatusOK, "Login berhasil", res)
-}
-
 func (h *Handler) GetProfile(w http.ResponseWriter, r *http.Request) {
 	userID := middleware.GetUserId(r.Context())
 	if userID == "" {
@@ -138,22 +75,6 @@ func (h *Handler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.Success(w, http.StatusOK, "Password berhasil diubah", nil)
-}
-
-func (h *Handler) RegenerateShortcutKey(w http.ResponseWriter, r *http.Request) {
-	userID := middleware.GetUserId(r.Context())
-	if userID == "" {
-		response.Error(w, http.StatusUnauthorized, apperror.New("token tidak valid"))
-		return
-	}
-
-	res, err := h.svc.RegenerateShortcutKey(r.Context(), userID)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	response.Success(w, http.StatusOK, "API key shortcut berhasil dibuat ulang", res)
 }
 
 func decodeJSON(r *http.Request, dst interface{}) error {
