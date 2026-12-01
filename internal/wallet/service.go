@@ -213,3 +213,21 @@ func (s *Service) GenerateSeed(ctx context.Context, userID string, ext sqlx.ExtC
 
 	return nil
 }
+
+func (s *Service) TotalSaldo(ctx context.Context, userID string) (*TotalBalanceWallet, error) {
+	var res TotalBalanceWallet
+	err := s.db.QueryRowxContext(ctx, `
+		SELECT
+			COALESCE(SUM(CASE WHEN is_liquid = true THEN balance ELSE 0 END), 0) AS active,
+			COALESCE(SUM(CASE WHEN is_liquid = false THEN balance ELSE 0 END), 0) AS pasif
+		FROM wallets
+		WHERE user_id = $1
+		AND is_active = true~
+	`, userID).StructScan(&res)
+
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	return &res, nil
+}

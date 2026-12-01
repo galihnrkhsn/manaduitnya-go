@@ -95,3 +95,19 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 	response.Success(w, http.StatusOK, "berhasil", result)
 }
+
+func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("token tidak valid"))
+		return
+	}
+
+	result, err := h.svc.TotalSaldo(r.Context(), userID)
+	if err != nil {
+		response.Error(w, http.StatusBadRequest, err)
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", result)
+}

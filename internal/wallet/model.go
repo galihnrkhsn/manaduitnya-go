@@ -51,3 +51,8 @@ type PaginatedWallets struct {
 	Wallets []Wallet       `json:"wallets"`
 	Meta    PaginationMeta `json:"meta"`
 }
+
+type TotalBalanceWallet struct {
+	TotalBalanceAktif decimal.Decimal `db:"active" json:"total_balance_aktif"`
+	TotalBalancePasif decimal.Decimal `db:"pasif" json:"total_balance_pasif"`
+}

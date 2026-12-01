@@ -69,11 +69,11 @@ func main() {
 			r.Post("/login", authHandler.Login)
 			r.Post("/verify-email", authHandler.VerifyEmail)
 			r.Post("/resend-verification", authHandler.ResendVerification)
-			r.Post("/shortcut-key", authHandler.RegenerateShortcutKey)
 		})
 
 		r.Group(func(r chi.Router) {
 			r.Use(middleware.AuthJWT(db, cfg.JWTSecret, cfg.JWTExpireHours, cfg.SessionIdleHours))
+			r.Post("/shortcut-key", authHandler.RegenerateShortcutKey)
 			r.Route("/users", func(r chi.Router) {
 				r.Get("/me", userHandler.GetProfile)
 				r.Put("/me", userHandler.UpdateProfile)
@@ -84,6 +84,7 @@ func main() {
 				r.Post("/create", walletHandler.Create)
 				r.Get("/", walletHandler.GetAll)
 				r.Patch("/{id}/update", walletHandler.Update)
+				r.Get("/balance", walletHandler.GetBalance)
 			})
 
 			r.Route("/categories", func(r chi.Router) {
