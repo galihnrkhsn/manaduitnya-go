@@ -12,6 +12,7 @@ import (
 
 	"manaduitnya-go/internal/category"
 	"manaduitnya-go/internal/user"
+	"manaduitnya-go/internal/wallet"
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/jwt"
 
@@ -59,9 +60,10 @@ type Service struct {
 	verifyTTL      time.Duration
 	mailer         Mailer
 	categorySvc    *category.Service
+	walletSvc      *wallet.Service
 }
 
-func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer, categorySvc *category.Service) *Service {
+func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer, categorySvc *category.Service, walletSvc *wallet.Service) *Service {
 	verifyTTL := cfg.VerifyTTL
 	if verifyTTL <= 0 {
 		verifyTTL = 15 * time.Minute
@@ -74,6 +76,7 @@ func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer, categorySvc *cate
 		verifyTTL:      verifyTTL,
 		mailer:         mailer,
 		categorySvc:    categorySvc,
+		walletSvc:      walletSvc,
 	}
 }
 
@@ -267,6 +270,10 @@ func (s *Service) VerifyEmail(ctx context.Context, req VerifyEmailRequest) (*use
 	}
 
 	if err := s.categorySvc.GenerateSeed(ctx, u.ID, tx); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	if err := s.walletSvc.GenerateSeed(ctx, u.ID, tx); err != nil {
 		return nil, apperror.Wrap(err)
 	}
 

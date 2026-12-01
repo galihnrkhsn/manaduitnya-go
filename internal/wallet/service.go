@@ -25,6 +25,13 @@ type Service struct {
 	db *sqlx.DB
 }
 
+type seedWallet struct {
+	Name     string
+	Type     string
+	IsLiquid bool
+	IsActive bool
+}
+
 func (e *ValidationError) Error() string {
 	return e.Message
 }
@@ -36,7 +43,7 @@ func NewService(db *sqlx.DB) *Service {
 }
 
 func (s *Service) Create(ctx context.Context, userID string, req WalletCreateRequest) (*Wallet, error) {
-	name := strings.ToUpper(strings.TrimSpace(req.Name))
+	name := strings.TrimSpace(req.Name)
 	if name == "" || req.Type == "" {
 		return nil, apperror.Wrap(&ValidationError{Message: "Nama & tipe Wajib diisi."})
 	}
@@ -184,4 +191,25 @@ func (s *Service) GetByID(ctx context.Context, walletID, userID string) (*Wallet
 		return nil, err
 	}
 	return &w, nil
+}
+
+func (s *Service) GenerateSeed(ctx context.Context, userID string, ext sqlx.ExtContext) error {
+	wallets := []seedWallet{
+		{Name: "Cash", Type: "CASH", IsLiquid: true, IsActive: true},
+	}
+
+	query := `
+		INSERT INTO wallets
+			(user_id, name, type, is_liquid, is_active)
+		VALUES
+			($1,$2,$3,$4,$5)
+	`
+
+	for _, w := range wallets {
+		if _, err := ext.ExecContext(ctx, query, userID, w.Name, w.Type, w.IsLiquid, w.IsActive); err != nil {
+			return apperror.Wrap(err)
+		}
+	}
+
+	return nil
 }
