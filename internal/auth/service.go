@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"manaduitnya-go/internal/category"
 	"manaduitnya-go/internal/user"
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/jwt"
@@ -57,9 +58,10 @@ type Service struct {
 	jwtExpireHours int
 	verifyTTL      time.Duration
 	mailer         Mailer
+	categorySvc    *category.Service
 }
 
-func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer) *Service {
+func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer, categorySvc *category.Service) *Service {
 	verifyTTL := cfg.VerifyTTL
 	if verifyTTL <= 0 {
 		verifyTTL = 15 * time.Minute
@@ -71,6 +73,7 @@ func NewService(db *sqlx.DB, cfg ServiceConfig, mailer Mailer) *Service {
 		jwtExpireHours: cfg.JWTExpireHours,
 		verifyTTL:      verifyTTL,
 		mailer:         mailer,
+		categorySvc:    categorySvc,
 	}
 }
 
@@ -210,6 +213,7 @@ func (s *Service) VerifyEmail(ctx context.Context, req VerifyEmailRequest) (*use
 		codeExpiry *time.Time
 		attempts   int
 	)
+
 	err := s.db.QueryRowxContext(ctx, `
 		SELECT id, email_verified_at, email_verification_token,
 			email_verification_expires_at, email_verification_attempts
@@ -235,8 +239,15 @@ func (s *Service) VerifyEmail(ctx context.Context, req VerifyEmailRequest) (*use
 		return nil, s.recordFailedVerificationAttempt(ctx, userID, attempts)
 	}
 
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	defer tx.Rollback()
+
 	var u user.User
-	err = s.db.QueryRowxContext(ctx, `
+	err = tx.QueryRowxContext(ctx, `
 		UPDATE users SET
 			email_verified_at = NOW(),
 			email_verification_token = NULL,
@@ -252,6 +263,14 @@ func (s *Service) VerifyEmail(ctx context.Context, req VerifyEmailRequest) (*use
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, apperror.Wrap(ErrEmailAlreadyVerified)
 		}
+		return nil, apperror.Wrap(err)
+	}
+
+	if err := s.categorySvc.GenerateSeed(ctx, u.ID, tx); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	if err := tx.Commit(); err != nil {
 		return nil, apperror.Wrap(err)
 	}
 

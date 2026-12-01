@@ -51,16 +51,15 @@ func main() {
 		From:     cfg.SMTPFrom,
 		FromName: cfg.SMTPFromName,
 	})
-
+	categoryHandler := category.NewHandler(category.NewService(db))
 	authHandler := auth.NewHandler(auth.NewService(db, auth.ServiceConfig{
 		JWTSecret:      cfg.JWTSecret,
 		JWTExpireHours: cfg.JWTExpireHours,
 		VerifyTTL:      time.Duration(cfg.EmailVerifyTTLMinutes) * time.Minute,
-	}, mailClient))
+	}, mailClient, &category.Service{}))
 
 	userHandler := user.NewHandler(user.NewService(db))
 	walletHandler := wallet.NewHandler(wallet.NewService(db))
-	categoryHandler := category.NewHandler(category.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {

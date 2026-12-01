@@ -20,6 +20,14 @@ type Service struct {
 	db *sqlx.DB
 }
 
+type seedCategory struct {
+	Name        string
+	Type        string
+	Icon        string
+	Color       string
+	IsEssential bool
+}
+
 func (e *ValidationError) Error() string {
 	return e.Message
 }
@@ -118,4 +126,35 @@ func (s *Service) GetAll(ctx context.Context, userID string, filter CategoryFilt
 			TotalPages:  totalPages,
 		},
 	}, nil
+}
+
+func (s *Service) GenerateSeed(ctx context.Context, userID string, ext sqlx.ExtContext) error {
+	categories := []seedCategory{
+		{Name: "Gaji & Pendapatan", Type: "INCOME", Icon: "wallet", Color: "#2D6A4F", IsEssential: false},
+		{Name: "Bonus & Cashback", Type: "INCOME", Icon: "gift", Color: "#40916C", IsEssential: false},
+		{Name: "Makan & Minum", Type: "EXPENSE", Icon: "utensils", Color: "#B4532A", IsEssential: true},
+		{Name: "Kebutuhan Harian", Type: "EXPENSE", Icon: "shopping-bag", Color: "#D97706", IsEssential: true},
+		{Name: "Transportasi & Bensin", Type: "EXPENSE", Icon: "car", Color: "#2563EB", IsEssential: true},
+		{Name: "Tagihan & Utilitas", Type: "EXPENSE", Icon: "zap", Color: "#DC2626", IsEssential: true},
+		{Name: "Kos & Tempat Tinggal", Type: "EXPENSE", Icon: "home", Color: "#4F46E5", IsEssential: true},
+		{Name: "Cicilan & Pinjaman", Type: "EXPENSE", Icon: "credit-card", Color: "#9333EA", IsEssential: true},
+		{Name: "Jajan & Kopi", Type: "EXPENSE", Icon: "coffee", Color: "#EA580C", IsEssential: false},
+		{Name: "Belanja & Hiburan", Type: "EXPENSE", Icon: "film", Color: "#DB2777", IsEssential: false},
+		{Name: "Biaya Admin & Penyesuaian", Type: "EXPENSE", Icon: "sliders", Color: "#64748B", IsEssential: false},
+	}
+
+	query := `
+		INSERT INTO categories 
+			(user_id, name, type, icon, color, is_essential)
+		VALUES
+			($1,$2,$3,$4,$5,$6)
+	`
+
+	for _, c := range categories {
+		if _, err := ext.ExecContext(ctx, query, userID, c.Name, c.Type, c.Icon, c.Color, c.IsEssential); err != nil {
+			return apperror.Wrap(err)
+		}
+	}
+
+	return nil
 }
