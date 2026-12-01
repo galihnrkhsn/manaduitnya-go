@@ -39,7 +39,8 @@ coverage.*
 Thumbs.db
 desktop.ini
 
+# === DOCS & SPECS ===
 Spesifikasi Rancangan Sistem Pencatatan Keuangan Pribadi.pdf
-
 AGENTS.md
 to_do.md
+DOKUMENTASI_MODUL_DAN_DATABASE.md
