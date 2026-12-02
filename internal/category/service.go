@@ -158,3 +158,41 @@ func (s *Service) GenerateSeed(ctx context.Context, userID string, ext sqlx.ExtC
 
 	return nil
 }
+
+func (s *Service) Update(ctx context.Context, userID, categoryID string, req CategoryUpdateRequest) (*Category, error) {
+	var name *string
+	if req.Name != nil {
+		trimmed := strings.TrimSpace(*req.Name)
+		if trimmed == "" {
+			return nil, apperror.New("nama kategori tidak boleh kosong")
+		}
+		name = &trimmed
+	}
+
+	if req.Type != nil {
+		switch *req.Type {
+		case "INCOME", "EXPENSE":
+		default:
+			return nil, apperror.New("tipe kategori tidak valid")
+		}
+	}
+
+	var c Category
+	err := s.db.QueryRowxContext(ctx, `
+		UPDATE categories
+		SET name = COALESCE($1, name),
+			type = COALESCE($2, type),
+			icon = COALESCE($3, icon),
+			color = COALESCE($4, color),
+			is_essential = COALESCE($5, is_essential)
+		WHERE id = $6
+		AND user_id = $7
+		RETURNING id, user_id, name, type, icon, color, is_essential, created_at
+	`, name, req.Type, req.Icon, req.Color, req.IsEssential, categoryID, userID).StructScan(&c)
+
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	return &c, nil
+}

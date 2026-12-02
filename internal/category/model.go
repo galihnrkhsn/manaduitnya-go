@@ -20,11 +20,11 @@ type CategoriCreateRequest struct {
 }
 
 type CategoryUpdateRequest struct {
-	Name        string `json:"name"`
-	Type        string `json:"type"`
-	Icon        string `json:"icon"`
-	Color       string `json:"color"`
-	IsEssential bool   `json:"is_essential"`
+	Name        *string `json:"name"`
+	Type        *string `json:"type"`
+	Icon        *string `json:"icon"`
+	Color       *string `json:"color"`
+	IsEssential *bool   `json:"is_essential"`
 }
 
 type CategoryFilter struct {

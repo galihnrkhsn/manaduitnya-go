@@ -7,6 +7,8 @@ import (
 	"manaduitnya-go/pkg/response"
 	"net/http"
 	"strconv"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type Handler struct {
@@ -62,6 +64,34 @@ func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
 	result, err := h.svc.GetAll(r.Context(), userID, filter)
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", result)
+}
+
+func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("token tidak valid"))
+		return
+	}
+
+	categoryID := chi.URLParam(r, "id")
+	if categoryID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("kategori tidak valid"))
+		return
+	}
+
+	var req CategoryUpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, err)
+		return
+	}
+
+	result, err := h.svc.Update(r.Context(), userID, categoryID, req)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
 	}
 
 	response.Success(w, http.StatusOK, "berhasil", result)
