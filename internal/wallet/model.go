@@ -56,3 +56,7 @@ type TotalBalanceWallet struct {
 	TotalBalanceAktif decimal.Decimal `db:"active" json:"total_balance_aktif"`
 	TotalBalancePasif decimal.Decimal `db:"pasif" json:"total_balance_pasif"`
 }
+
+type ReconcileBalanceRequest struct {
+	ActualBalance *decimal.Decimal `json:"actual_balance"`
+}

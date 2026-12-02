@@ -111,3 +111,29 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 
 	response.Success(w, http.StatusOK, "berhasil", result)
 }
+
+func (h *Handler) ReconcileBalance(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("token tidak valid"))
+		return
+	}
+
+	walletID := chi.URLParam(r, "id")
+	if walletID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("Dompet tidak valid"))
+	}
+
+	var req ReconcileBalanceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := h.svc.ReconcileBalance(r.Context(), userID, walletID, req); err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", nil)
+}

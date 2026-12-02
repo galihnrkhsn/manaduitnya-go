@@ -85,6 +85,7 @@ func main() {
 				r.Get("/", walletHandler.GetAll)
 				r.Patch("/{id}/update", walletHandler.Update)
 				r.Get("/balance", walletHandler.GetBalance)
+				r.Post("/{id}/reconcile", walletHandler.ReconcileBalance)
 			})
 
 			r.Route("/categories", func(r chi.Router) {

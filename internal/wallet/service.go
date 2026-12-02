@@ -11,6 +11,7 @@ import (
 	"manaduitnya-go/pkg/apperror"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/shopspring/decimal"
 )
 
 var (
@@ -222,7 +223,7 @@ func (s *Service) TotalSaldo(ctx context.Context, userID string) (*TotalBalanceW
 			COALESCE(SUM(CASE WHEN is_liquid = false THEN balance ELSE 0 END), 0) AS pasif
 		FROM wallets
 		WHERE user_id = $1
-		AND is_active = true~
+		AND is_active = true
 	`, userID).StructScan(&res)
 
 	if err != nil {
@@ -230,4 +231,76 @@ func (s *Service) TotalSaldo(ctx context.Context, userID string) (*TotalBalanceW
 	}
 
 	return &res, nil
+}
+
+func (s *Service) ReconcileBalance(ctx context.Context, userID, walletID string, req ReconcileBalanceRequest) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+
+	var currentBalance decimal.Decimal
+	err = tx.GetContext(ctx, &currentBalance, `
+		SELECT balance
+		FROM wallets
+		WHERE id = $1
+		AND user_id = $2
+		AND is_active = true
+		FOR UPDATE
+	`, walletID, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return apperror.New("dompet tidak ditemukan")
+		}
+		return apperror.Wrap(err)
+	}
+
+	diff := req.ActualBalance.Sub(currentBalance)
+	if diff.IsZero() {
+		return nil
+	}
+
+	var categoryID string
+	err = tx.GetContext(ctx, &categoryID, `
+		SELECT id
+		FROM categories
+		WHERE user_id = $1
+		AND name = 'Biaya Admin & Penyesuaian'
+		LIMIT 1
+	`, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return apperror.New("kategori 'Biaya Admin & Penyesuaian tidak ditemukan'")
+		}
+		return apperror.Wrap(err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE wallets
+		SET balance = $1,
+			updated_at = NOW()
+		WHERE id = $2
+		AND user_id = $3
+	`, req.ActualBalance, walletID, userID); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	txType := "INCOME"
+	amount := diff
+	if diff.IsNegative() {
+		txType = "Expense"
+		amount = diff.Abs()
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO transactions 
+			(user_id, wallet_id, category_id, type, amount, source, status, notes)
+		VALUES
+			($1,$2,$3,$4,$5,'RECONCILE','VERIFIED','Penyesuaian saldo otomatis')	
+	`, userID, walletID, categoryID, txType, amount); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	return tx.Commit()
 }
