@@ -64,6 +64,7 @@ func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
 	result, err := h.svc.GetAll(r.Context(), userID, filter)
 	if err != nil {
 		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
 	}
 
 	response.Success(w, http.StatusOK, "berhasil", result)
@@ -95,4 +96,25 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.Success(w, http.StatusOK, "berhasil", result)
+}
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("token tidak valid"))
+		return
+	}
+
+	categoryID := chi.URLParam(r, "id")
+	if categoryID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("kategori tidak ditemukan"))
+		return
+	}
+
+	if err := h.svc.Delete(r.Context(), userID, categoryID); err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", nil)
 }

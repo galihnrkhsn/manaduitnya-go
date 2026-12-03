@@ -92,6 +92,7 @@ func main() {
 				r.Post("/create", categoryHandler.Create)
 				r.Get("/", categoryHandler.GetAll)
 				r.Patch("/{id}/update", categoryHandler.Update)
+				r.Delete("/{id}/delete", categoryHandler.Delete)
 			})
 		})
 	})

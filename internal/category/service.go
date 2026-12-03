@@ -196,3 +196,34 @@ func (s *Service) Update(ctx context.Context, userID, categoryID string, req Cat
 
 	return &c, nil
 }
+
+func (s *Service) Delete(ctx context.Context, userID, categoryID string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
+		DELETE FROM categories
+		WHERE id = $1
+		AND user_id = $2
+	`, categoryID, userID)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+
+	rowAffected, err := res.RowsAffected()
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	if rowAffected == 0 {
+		return apperror.New("kategori tidak ditemukan")
+	}
+
+	if err := tx.Commit(); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	return nil
+}
