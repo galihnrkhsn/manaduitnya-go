@@ -241,3 +241,59 @@ func (s *Service) GetRules(ctx context.Context, userID string) ([]CategoryRules,
 
 	return cr, nil
 }
+
+func (s *Service) CreateRules(ctx context.Context, userID string, req CategoryRuleCreateRequest) (*CategoryRules, error) {
+	keyword := strings.TrimSpace(strings.ToLower(req.Keyword))
+	if keyword == "" {
+		return nil, apperror.New("keyword harus diisi")
+	}
+	if req.CategoryID == "" {
+		return nil, apperror.New("kategory harus diisi")
+	}
+
+	var c CategoryRules
+	err := s.db.QueryRowxContext(ctx, `
+		INSERT INTO category_rules
+			(user_id, keyword, category_id, default_wallet_id, priority)
+		VALUES
+			($1,$2,$3,$4,$5)
+		RETURNING id, user_id, keyword, category_id, default_wallet_id, priority, created_at
+	`, userID, keyword, req.CategoryID, req.DefaultWalletID, req.Priority).StructScan(&c)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	return &c, nil
+}
+
+func (s *Service) DeleteRule(ctx context.Context, userID, ruleID string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
+		DELETE FROM category_rules
+		WHERE id = $1
+		AND user_id = $2
+	`, ruleID, userID)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+
+	rowAffected, err := res.RowsAffected()
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	if rowAffected == 0 {
+		return apperror.New("kategori rule tidak ditemukan")
+	}
+
+	if err := tx.Commit(); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	return nil
+}

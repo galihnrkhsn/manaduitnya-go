@@ -3,6 +3,7 @@ package category
 import (
 	"encoding/json"
 	"manaduitnya-go/internal/middleware"
+	"manaduitnya-go/internal/user"
 	"manaduitnya-go/pkg/apperror"
 	"manaduitnya-go/pkg/response"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 type Handler struct {
 	svc *Service
+	hu  *user.Handler
 }
 
 func NewHandler(svc *Service) *Handler {
@@ -132,4 +134,44 @@ func (h *Handler) GetRules(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.Success(w, http.StatusOK, "berhasil", result)
+}
+
+func (h *Handler) CreateRules(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	var req CategoryRuleCreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		response.Error(w, http.StatusBadRequest, apperror.Wrap(err))
+		return
+	}
+
+	result, err := h.svc.CreateRules(r.Context(), userID, req)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", result)
+}
+
+func (h *Handler) DeleteRules(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	ruleID := chi.URLParam(r, "id")
+	if ruleID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("kategori rule tidak valid"))
+		return
+	}
+	if err := h.svc.DeleteRule(r.Context(), userID, ruleID); err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", nil)
 }

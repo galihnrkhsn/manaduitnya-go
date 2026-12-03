@@ -59,10 +59,10 @@ type CategoryRules struct {
 }
 
 type CategoryRuleCreateRequest struct {
-	Keyword         string `json:"keyword"`
-	CategoryID      string `json:"category_id"`
-	DefaultWalletID string `json:"default_wallet_id"`
-	Priority        int    `json:"priority"`
+	Keyword         string  `json:"keyword"`
+	CategoryID      string  `json:"category_id"`
+	DefaultWalletID *string `json:"default_wallet_id"`
+	Priority        int     `json:"priority"`
 }
 
 type CategoryRuleUpdateRequest struct {

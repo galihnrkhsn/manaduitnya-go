@@ -96,6 +96,8 @@ func main() {
 
 				r.Route("/rules", func(r chi.Router) {
 					r.Get("/", categoryHandler.GetRules)
+					r.Post("/create", categoryHandler.CreateRules)
+					r.Delete("/{id}/delete", categoryHandler.DeleteRules)
 				})
 			})
 
