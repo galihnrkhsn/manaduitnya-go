@@ -1,14 +1,16 @@
 package category
 
+import "time"
+
 type Category struct {
-	ID          string `db:"id" json:"id"`
-	UserID      string `db:"user_id" json:"user_id"`
-	Name        string `db:"name" json:"name"`
-	Type        string `db:"type" json:"type"`
-	Icon        string `db:"icon" json:"icon"`
-	Color       string `db:"color" json:"color"`
-	IsEssential bool   `db:"is_essential" json:"is_essential"`
-	CreatedAt   string `db:"created_at" json:"created_at"`
+	ID          string    `db:"id" json:"id"`
+	UserID      string    `db:"user_id" json:"user_id"`
+	Name        string    `db:"name" json:"name"`
+	Type        string    `db:"type" json:"type"`
+	Icon        string    `db:"icon" json:"icon"`
+	Color       string    `db:"color" json:"color"`
+	IsEssential bool      `db:"is_essential" json:"is_essential"`
+	CreatedAt   time.Time `db:"created_at" json:"created_at"`
 }
 
 type CategoriCreateRequest struct {
@@ -44,4 +46,28 @@ type PaginationMeta struct {
 type PaginatedCategories struct {
 	Categories []Category     `json:"categories"`
 	Meta       PaginationMeta `json:"meta"`
+}
+
+type CategoryRules struct {
+	ID              string    `db:"id" json:"id"`
+	UserID          string    `db:"user_id" json:"user_id"`
+	Keyword         string    `db:"keyword" json:"keyword"`
+	CategoryID      string    `db:"category_id" json:"category_id"`
+	DefaultWalletID string    `db:"default_wallet_id" json:"default_wallet_id"`
+	Priority        int       `db:"priority" json:"priority"`
+	CreatedAt       time.Time `db:"created_at" json:"created_at"`
+}
+
+type CategoryRuleCreateRequest struct {
+	Keyword         string `json:"keyword"`
+	CategoryID      string `json:"category_id"`
+	DefaultWalletID string `json:"default_wallet_id"`
+	Priority        int    `json:"priority"`
+}
+
+type CategoryRuleUpdateRequest struct {
+	Keyword         *string `json:"keyword"`
+	CategoryID      *string `json:"category_id"`
+	DefaultWalletID *string `json:"default_wallet_id"`
+	Priority        *int    `json:"priority"`
 }

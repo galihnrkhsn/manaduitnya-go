@@ -116,3 +116,34 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+func AuthAPIKey(db *sqlx.DB) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			apiKey := strings.TrimSpace(r.Header.Get("X-API-Key"))
+			if apiKey == "" {
+				response.Error(w, http.StatusUnauthorized, apperror.New("header X-API-Key wajib diisi"))
+				return
+			}
+
+			var user struct {
+				ID   string `db:"id"`
+				Role string `db:"role"`
+			}
+			err := db.GetContext(r.Context(), &user, `SELECT id, role FROM users WHERE shortcut_api_key = $1`, apiKey)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					response.Error(w, http.StatusUnauthorized, apperror.New("X-API-Key tidak valid"))
+					return
+				}
+				response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+				return
+			}
+
+			ctx := context.WithValue(r.Context(), UserIDKey, user.ID)
+			ctx = context.WithValue(ctx, UserRoleKey, user.Role)
+
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}

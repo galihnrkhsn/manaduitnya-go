@@ -34,7 +34,7 @@ func main() {
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{"http://localhost:5173", "https://*"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-API-Key"},
 		ExposedHeaders:   []string{"X-Refreshed-Token"},
 		AllowCredentials: true,
 	}))
@@ -93,6 +93,17 @@ func main() {
 				r.Get("/", categoryHandler.GetAll)
 				r.Patch("/{id}/update", categoryHandler.Update)
 				r.Delete("/{id}/delete", categoryHandler.Delete)
+
+				r.Route("/rules", func(r chi.Router) {
+					r.Get("/", categoryHandler.GetRules)
+				})
+			})
+
+			r.Group(func(r chi.Router) {
+				r.Use(middleware.AuthAPIKey(db))
+				r.Route("/webhook", func(r chi.Router) {
+
+				})
 			})
 		})
 	})

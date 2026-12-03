@@ -118,3 +118,18 @@ func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	response.Success(w, http.StatusOK, "berhasil", nil)
 }
+
+func (h *Handler) GetRules(w http.ResponseWriter, r *http.Request) {
+	userID := middleware.GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("token invalid"))
+		return
+	}
+	result, err := h.svc.GetRules(r.Context(), userID)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", result)
+}

@@ -227,3 +227,17 @@ func (s *Service) Delete(ctx context.Context, userID, categoryID string) error {
 
 	return nil
 }
+
+func (s *Service) GetRules(ctx context.Context, userID string) ([]CategoryRules, error) {
+	cr := make([]CategoryRules, 0)
+	err := s.db.SelectContext(ctx, &cr, `
+		SELECT id, user_id, keyword, category_id, default_wallet_id, priority, created_at
+		FROM category_rules
+		WHERE user_id = $1
+	`, userID)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	return cr, nil
+}
