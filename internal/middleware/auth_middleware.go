@@ -147,3 +147,13 @@ func AuthAPIKey(db *sqlx.DB) func(http.Handler) http.Handler {
 		})
 	}
 }
+
+func RequireUserID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	userID := GetUserId(r.Context())
+	if userID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("token invalid"))
+		return "", false
+	}
+
+	return userID, true
+}
