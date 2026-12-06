@@ -2,6 +2,8 @@ package transaction
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"manaduitnya-go/pkg/apperror"
 	"math"
@@ -228,4 +230,132 @@ func (s *Service) GetAll(ctx context.Context, userID string, filter TransactionF
 			TotalPages:  totalPages,
 		},
 	}, nil
+}
+
+func (s *Service) Update(ctx context.Context, userID, transactionID string, req TransactionUpdateRequest) (*Transaction, error) {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+
+	var old Transaction
+	err = tx.GetContext(ctx, &old, `
+		SELECT
+			id, user_id, wallet_id, target_wallet_id, category_id, recurring_id, type, amount, admin_fee
+			merchant, notes, transaction_date, source, status, raw_text, created_at, updated_at	
+		FROM transactions
+		WHERE id = $1
+		AND user_id = $2
+		FOR UPDATE
+	`, transactionID, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.New("transaksi tidak ditemukan")
+		}
+		return nil, apperror.Wrap(err)
+	}
+
+	if old.Status == "VERIFIED" {
+		if err := applyBalanceDelta(ctx, tx, userID, old.Type, old.WalletID, old.TargetWalletID, old.Amount, old.AdminFee, -1); err != nil {
+			return nil, apperror.Wrap(err)
+		}
+	}
+	if req.WalletID != nil {
+		old.WalletID = *req.WalletID
+	}
+	if req.TargetWalletID != nil {
+		old.TargetWalletID = req.TargetWalletID
+	}
+	if req.CategoryID != nil {
+		old.CategoryID = req.CategoryID
+	}
+	if req.RecurringID != nil {
+		old.RecurringID = req.RecurringID
+	}
+	if req.Type != nil {
+		old.Type = *req.Type
+	}
+	if req.Amount != nil {
+		old.Amount = *req.Amount
+	}
+	if req.AdminFee != nil {
+		old.AdminFee = *req.AdminFee
+	}
+	if req.Merchant != nil {
+		old.Merchant = req.Merchant
+	}
+	if req.Notes != nil {
+		old.Notes = *req.Notes
+	}
+	if req.TransactionDate != nil {
+		old.TransactionDate = *req.TransactionDate
+	}
+	if req.Source != nil {
+		old.Source = *req.Source
+	}
+	if req.Status != nil {
+		old.Status = *req.Status
+	}
+	if req.RawText != nil {
+		old.RawText = req.RawText
+	}
+
+	if !old.Amount.IsPositive() {
+		return nil, apperror.New("jumlah transaksi harus lebih dari 0")
+	}
+	if old.AdminFee.IsNegative() {
+		return nil, apperror.New("biaya admin tidak boleh negatif")
+	}
+	switch old.Type {
+	case "EXPENSE", "INCOME":
+	case "TRANSFER":
+		if old.TargetWalletID == nil {
+			return nil, apperror.New("dompet tujuan wajib diisi untuk transfer")
+		}
+		if *old.TargetWalletID == old.WalletID {
+			return nil, apperror.New("dompet tujuan tidak boleh sama dengan dompet asal")
+		}
+	default:
+		return nil, apperror.New("tipe transaksi tidak valid")
+	}
+
+	var updated Transaction
+	err = tx.QueryRowxContext(ctx, `
+		UPDATE transactions
+		SET wallet_id = $1,
+			target_wallet_id = $2,
+			category_id = $3,
+			recurring_id = $4,
+			type = $5,
+			amount = $6,
+			admin_fee = $7,
+			merchant = $8,
+			notes = $9,
+			transaction_date = $10,
+			source = $11,
+			status = $12,
+			raw_text = $13,
+			updated_at = NOW()
+		WHERE id = $14
+		AND user_id = $15
+		RETURNING id, user_id, wallet_id, target_wallet_id, category_id, recurring_id, type, amount, admin_fee,
+			merchant, notes, transaction_date, source, status, raw_text, created_at, updated_at
+	`, old.WalletID, nullableUUID(old.TargetWalletID), nullableUUID(old.CategoryID), nullableUUID(old.RecurringID),
+		old.Type, old.Amount, old.AdminFee, old.Merchant, old.Notes, old.TransactionDate, old.Source, old.Status,
+		old.RawText, transactionID, userID,
+	).StructScan(&updated)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	if updated.Status == "VERIFIED" {
+		if err := applyBalanceDelta(ctx, tx, userID, updated.Type, updated.WalletID, updated.TargetWalletID, updated.Amount, updated.AdminFee, 1); err != nil {
+			return nil, apperror.Wrap(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+	return &updated, nil
 }
