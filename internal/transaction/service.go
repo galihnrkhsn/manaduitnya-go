@@ -2,7 +2,10 @@ package transaction
 
 import (
 	"context"
+	"fmt"
 	"manaduitnya-go/pkg/apperror"
+	"math"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
@@ -18,12 +21,12 @@ func NewService(db *sqlx.DB) *Service {
 	}
 }
 
-func nullableUUID(s string) any {
-	if s == "" {
+func nullableUUID(s *string) any {
+	if s == nil || *s == "" {
 		return nil
 	}
 
-	return s
+	return *s
 }
 
 func (s *Service) Create(ctx context.Context, userID string, req TransactionCreateRequest) (*Transaction, error) {
@@ -46,10 +49,10 @@ func (s *Service) Create(ctx context.Context, userID string, req TransactionCrea
 	switch req.Type {
 	case "EXPENSE", "INCOME":
 	case "TRANSFER":
-		if req.TargetWalletID == "" {
+		if req.TargetWalletID == nil || *req.TargetWalletID == "" {
 			return nil, apperror.New("dompet tujuan wajib diisi untuk transfer")
 		}
-		if req.TargetWalletID == req.WalletID {
+		if *req.TargetWalletID == req.WalletID {
 			return nil, apperror.New("dompet tujuan tidak boleh sama dengan dompet asal")
 		}
 	default:
@@ -69,7 +72,7 @@ func (s *Service) Create(ctx context.Context, userID string, req TransactionCrea
 		VALUES
 			($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'MANUAL','VERIFIED',$12)
 		RETURNING id,user_id,wallet_id,target_wallet_id,category_id,recurring_id,type,amount,admin_fee,merchant,notes,transaction_date,source,status,raw_text,created_at,updated_at
-	`, userID, req.WalletID, req.TargetWalletID, req.CategoryID, req.RecurringID, req.Type, req.Amount, adminFee, req.Merchant, req.Notes, req.TransactionDate, req.RawText).
+	`, userID, req.WalletID, nullableUUID(req.TargetWalletID), nullableUUID(req.CategoryID), nullableUUID(req.RecurringID), req.Type, *req.Amount, adminFee, req.Merchant, req.Notes, *req.TransactionDate, req.RawText).
 		StructScan(&t)
 
 	if err != nil {
@@ -87,7 +90,7 @@ func (s *Service) Create(ctx context.Context, userID string, req TransactionCrea
 	return &t, nil
 }
 
-func applyBalanceDelta(ctx context.Context, tx *sqlx.Tx, userID, txType, walletID, targetWalletID string, amount, adminFee decimal.Decimal, sign int64) error {
+func applyBalanceDelta(ctx context.Context, tx *sqlx.Tx, userID, txType, walletID string, targetWalletID *string, amount, adminFee decimal.Decimal, sign int64) error {
 	s := decimal.NewFromInt(sign)
 	switch txType {
 	case "EXPENSE":
@@ -115,9 +118,114 @@ func applyBalanceDelta(ctx context.Context, tx *sqlx.Tx, userID, txType, walletI
 
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE wallets SET balance = balance + $1 WHERE id = $2 AND user_id = $3
-		`, inDelta, walletID, userID); err != nil {
+		`, inDelta, targetWalletID, userID); err != nil {
 			return apperror.Wrap(err)
 		}
 	}
 	return nil
+}
+
+func (s *Service) GetAll(ctx context.Context, userID string, filter TransactionFilter) (*PaginatedTransactions, error) {
+	if filter.Page <= 0 {
+		filter.Page = 1
+	}
+	if filter.Limit <= 0 {
+		filter.Limit = 10
+	}
+	if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+
+	conditions := []string{"t.user_id = $1"}
+	args := []any{userID}
+	argIdx := 2
+
+	if filter.StartDate != "" {
+		conditions = append(conditions, fmt.Sprintf("t.transaction_date >= $%d", argIdx))
+		args = append(args, filter.StartDate)
+		argIdx++
+	}
+	if filter.EndDate != "" {
+		conditions = append(conditions, fmt.Sprintf("t.transaction_date <= $%d", argIdx))
+		args = append(args, filter.EndDate)
+		argIdx++
+	}
+	if filter.WalletID != "" {
+		conditions = append(conditions, fmt.Sprintf("t.wallet_id = $%d OR t.target_wallet_id = $%d", argIdx, argIdx))
+		args = append(args, filter.WalletID)
+		argIdx++
+	}
+	if filter.RecurringID != "" {
+		conditions = append(conditions, fmt.Sprintf("t.recurring_id = $%d", argIdx))
+		args = append(args, filter.RecurringID)
+		argIdx++
+	}
+	if filter.Type != "" {
+		conditions = append(conditions, fmt.Sprintf("t.type = $%d", argIdx))
+		args = append(args, filter.Type)
+		argIdx++
+	}
+	if filter.Status != "" {
+		conditions = append(conditions, fmt.Sprintf("t.status = $%d", argIdx))
+		args = append(args, filter.Status)
+		argIdx++
+	}
+	if filter.Merchant != "" {
+		conditions = append(conditions, fmt.Sprintf("t.merchant = $%d", argIdx))
+		args = append(args, filter.Merchant)
+		argIdx++
+	}
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		conditions = append(conditions, fmt.Sprintf("(t.merchant ILIKE $%d OR t.notes ILIKE $%d)", argIdx, argIdx))
+		args = append(args, "%"+search+"%")
+		argIdx++
+	}
+
+	whereClause := strings.Join(conditions, " AND ")
+	var totalItems int
+	countQuery := fmt.Sprintf(`SELECT COUNT(*) FROM transactions t WHERE %s`, whereClause)
+	if err := s.db.GetContext(ctx, &totalItems, countQuery, args...); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	offset := (filter.Page - 1) * filter.Limit
+	listQuery := fmt.Sprintf(`
+		SELECT
+			t.id, t.user_id, t.wallet_id, t.target_wallet_id,
+			t.category_id, t.recurring_id, t.type, t.amount,
+			t.admin_fee, t.merchant, t.notes, t.transaction_date,
+			t.source, t.status, t.raw_text,
+			t.created_at, t.updated_at,
+			w.name AS wallet_name,
+			tw.name AS target_wallet_name,
+			c.name AS category_name
+		FROM transactions t
+		JOIN wallets w ON w.id = t.wallet_id
+		LEFT JOIN wallets tw ON tw.id = t.target_wallet_id
+		LEFT JOIN categories c ON c.id = t.category_id
+		WHERE %s
+		ORDER BY t.transaction_date DESC, t.created_at DESC
+		LIMIT $%d OFFSET $%d
+	`, whereClause, argIdx, argIdx+1)
+
+	args = append(args, filter.Limit, offset)
+
+	var items []TransactionDetail
+	if err := s.db.SelectContext(ctx, &items, listQuery, args...); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+	if items == nil {
+		items = []TransactionDetail{}
+	}
+
+	totalPages := int(math.Ceil(float64(totalItems) / float64(filter.Limit)))
+	return &PaginatedTransactions{
+		Transactions: items,
+		Meta: PaginationMeta{
+			CurrentPage: filter.Page,
+			Limit:       filter.Limit,
+			TotalItems:  totalItems,
+			TotalPages:  totalPages,
+		},
+	}, nil
 }

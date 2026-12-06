@@ -8,6 +8,7 @@ import (
 	"manaduitnya-go/internal/database"
 	"manaduitnya-go/internal/mailer"
 	"manaduitnya-go/internal/middleware"
+	"manaduitnya-go/internal/transaction"
 	"manaduitnya-go/internal/user"
 	"manaduitnya-go/internal/wallet"
 	"manaduitnya-go/pkg/response"
@@ -62,6 +63,7 @@ func main() {
 	}, mailClient, &category.Service{}, &wallet.Service{}))
 
 	userHandler := user.NewHandler(user.NewService(db))
+	transactionHandler := transaction.NewHandler(transaction.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -99,6 +101,11 @@ func main() {
 					r.Post("/create", categoryHandler.CreateRules)
 					r.Delete("/{id}/delete", categoryHandler.DeleteRules)
 				})
+			})
+
+			r.Route("/transactions", func(r chi.Router) {
+				r.Post("/create", transactionHandler.Create)
+				r.Get("/", transactionHandler.GetAll)
 			})
 
 			r.Group(func(r chi.Router) {
