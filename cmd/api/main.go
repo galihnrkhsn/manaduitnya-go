@@ -8,6 +8,7 @@ import (
 	"manaduitnya-go/internal/database"
 	"manaduitnya-go/internal/mailer"
 	"manaduitnya-go/internal/middleware"
+	quickpreset "manaduitnya-go/internal/quick_preset"
 	"manaduitnya-go/internal/transaction"
 	"manaduitnya-go/internal/user"
 	"manaduitnya-go/internal/wallet"
@@ -64,6 +65,7 @@ func main() {
 
 	userHandler := user.NewHandler(user.NewService(db))
 	transactionHandler := transaction.NewHandler(transaction.NewService(db))
+	presetHandler := quickpreset.NewHandler(quickpreset.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -108,6 +110,11 @@ func main() {
 				r.Get("/", transactionHandler.GetAll)
 				r.Patch("/{id}/update", transactionHandler.Update)
 				r.Delete("/{id}/delete", transactionHandler.Delete)
+			})
+
+			r.Route("/preset", func(r chi.Router) {
+				r.Post("/create", presetHandler.Create)
+				r.Get("/", presetHandler.GetAll)
 			})
 
 			r.Group(func(r chi.Router) {
