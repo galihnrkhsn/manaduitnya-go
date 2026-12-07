@@ -108,3 +108,24 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 	response.Success(w, http.StatusOK, "berhasil", result)
 }
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	transactionID := chi.URLParam(r, "id")
+	if transactionID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("token invalid"))
+		return
+	}
+
+	err := h.svc.Delete(r.Context(), userID, transactionID)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", nil)
+}

@@ -359,3 +359,47 @@ func (s *Service) Update(ctx context.Context, userID, transactionID string, req 
 	}
 	return &updated, nil
 }
+
+func (s *Service) Delete(ctx context.Context, userID, transactionID string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+
+	var old Transaction
+	err = tx.GetContext(ctx, &old, `
+		SELECT
+			id, user_id, wallet_id, target_wallet_id, category_id, recurring_id, type, amount, admin_fee,
+			merchant, notes, transaction_date, source, status, raw_text, created_at, updated_at
+		FROM transactions
+		WHERE id = $1
+		AND user_id = $2
+		FOR UPDATE
+	`, transactionID, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return apperror.New("transaksi tidak ditemukan")
+		}
+		return apperror.Wrap(err)
+	}
+
+	if old.Status == "VERIFIED" {
+		if err := applyBalanceDelta(ctx, tx, userID, old.Type, old.WalletID, old.TargetWalletID, old.Amount, old.AdminFee, -1); err != nil {
+			return apperror.Wrap(err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		DELETE FROM transactions
+		WHERE id = $1
+		AND user_id = $2
+	`, transactionID, userID); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return apperror.Wrap(err)
+	}
+	return nil
+}

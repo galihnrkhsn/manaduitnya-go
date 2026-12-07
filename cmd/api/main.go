@@ -107,6 +107,7 @@ func main() {
 				r.Post("/create", transactionHandler.Create)
 				r.Get("/", transactionHandler.GetAll)
 				r.Patch("/{id}/update", transactionHandler.Update)
+				r.Delete("/{id}/delete", transactionHandler.Delete)
 			})
 
 			r.Group(func(r chi.Router) {
