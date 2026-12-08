@@ -7,6 +7,8 @@ import (
 	"manaduitnya-go/pkg/response"
 	"net/http"
 	"strconv"
+
+	"github.com/go-chi/chi/v5"
 )
 
 type Handler struct {
@@ -66,4 +68,46 @@ func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response.Success(w, http.StatusOK, "berhasil", result)
+}
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	presetID := chi.URLParam(r, "id")
+	if presetID == "" {
+		response.Error(w, http.StatusUnauthorized, apperror.New("Preset invalid"))
+		return
+	}
+
+	err := h.svc.Delete(r.Context(), userID, presetID)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", nil)
+}
+
+func (h *Handler) Execute(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	presetID := chi.URLParam(r, "id")
+	if presetID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("preset invalid"))
+		return
+	}
+
+	result, err := h.svc.Execute(r.Context(), userID, presetID)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusCreated, "berhasil", result)
 }

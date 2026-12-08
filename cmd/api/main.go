@@ -54,6 +54,8 @@ func main() {
 		FromName: cfg.SMTPFromName,
 	})
 
+	txSvc := transaction.NewService(db)
+
 	categoryHandler := category.NewHandler(category.NewService(db))
 	walletHandler := wallet.NewHandler(wallet.NewService(db))
 
@@ -64,8 +66,8 @@ func main() {
 	}, mailClient, &category.Service{}, &wallet.Service{}))
 
 	userHandler := user.NewHandler(user.NewService(db))
-	transactionHandler := transaction.NewHandler(transaction.NewService(db))
-	presetHandler := quickpreset.NewHandler(quickpreset.NewService(db))
+	transactionHandler := transaction.NewHandler(txSvc)
+	presetHandler := quickpreset.NewHandler(quickpreset.NewService(db, txSvc))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -115,6 +117,8 @@ func main() {
 			r.Route("/preset", func(r chi.Router) {
 				r.Post("/create", presetHandler.Create)
 				r.Get("/", presetHandler.GetAll)
+				r.Delete("/{id}/delete", presetHandler.Delete)
+				r.Post("/{id}/execute", presetHandler.Execute)
 			})
 
 			r.Group(func(r chi.Router) {

@@ -37,6 +37,7 @@ type TransactionCreateRequest struct {
 	Merchant        string           `json:"merchant"`
 	Notes           string           `json:"notes"`
 	TransactionDate *time.Time       `json:"transaction_date"`
+	Source          *string          `json:"source"`
 	RawText         string           `json:"raw_text"`
 }
 

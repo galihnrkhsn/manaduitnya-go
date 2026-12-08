@@ -2,21 +2,27 @@ package quickpreset
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"manaduitnya-go/internal/transaction"
 	"manaduitnya-go/pkg/apperror"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 )
 
 type Service struct {
-	db *sqlx.DB
+	db    *sqlx.DB
+	txSvc *transaction.Service
 }
 
-func NewService(db *sqlx.DB) *Service {
+func NewService(db *sqlx.DB, txSvc *transaction.Service) *Service {
 	return &Service{
-		db: db,
+		db:    db,
+		txSvc: txSvc,
 	}
 }
 
@@ -126,4 +132,63 @@ func (s *Service) GetAll(ctx context.Context, userID string, filter PresetFilter
 			TotalPages:  totalPages,
 		},
 	}, nil
+}
+
+func (s *Service) Delete(ctx context.Context, userID, presetID string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `
+		DELETE FROM quick_presets
+		WHERE id = $1
+		AND user_id = $2
+	`, presetID, userID); err != nil {
+		return apperror.Wrap(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return apperror.Wrap(err)
+	}
+	return nil
+}
+
+func (s *Service) Execute(ctx context.Context, userID, presetID string) (*transaction.Transaction, error) {
+	var preset PresetDetail
+	err := s.db.GetContext(ctx, &preset, `
+		SELECT 
+			qp.id, qp.user_id, qp.label, qp.wallet_id, qp.category_id, qp.amount, qp.merchant, qp.created_at,
+			c.type AS category_type
+		FROM quick_presets qp
+		JOIN categories c ON c.id = qp.category_id
+		WHERE qp.id = $1
+		AND qp.user_id = $2
+	`, presetID, userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.New("preset tidak ditemukan")
+		}
+		return nil, apperror.Wrap(err)
+	}
+
+	merchant := ""
+	if preset.Merchant != nil {
+		merchant = *preset.Merchant
+	}
+
+	source := "QUICK_PRESET"
+
+	now := time.Now()
+	req := transaction.TransactionCreateRequest{
+		WalletID:        preset.WalletID,
+		CategoryID:      &preset.CategoryID,
+		Type:            preset.CategoryType,
+		Amount:          &preset.Amount,
+		Merchant:        merchant,
+		TransactionDate: &now,
+		Source:          &source,
+		Notes:           preset.Label,
+	}
+
+	return s.txSvc.Create(ctx, userID, req)
 }

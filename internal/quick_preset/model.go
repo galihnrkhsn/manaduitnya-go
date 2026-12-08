@@ -13,7 +13,7 @@ type QuickPreset struct {
 	WalletID   string          `db:"wallet_id" json:"wallet_id"`
 	CategoryID string          `db:"category_id" json:"category_id"`
 	Amount     decimal.Decimal `db:"amount" json:"amount"`
-	Merchant   string          `db:"merchant" json:"merchant"`
+	Merchant   *string         `db:"merchant" json:"merchant"`
 	CreatedAt  time.Time       `db:"created_at" json:"created_at"`
 }
 
@@ -37,6 +37,7 @@ type PresetDetail struct {
 	QuickPreset
 	WalletName   string  `db:"wallet_name" json:"wallet_name"`
 	CategoryName *string `db:"category_name" json:"category_name"`
+	CategoryType string  `db:"category_type" json:"category_type"`
 }
 
 type PresetFilter struct {

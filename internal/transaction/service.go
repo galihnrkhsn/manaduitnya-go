@@ -72,9 +72,9 @@ func (s *Service) Create(ctx context.Context, userID string, req TransactionCrea
 		INSERT INTO transactions
 			(user_id, wallet_id, target_wallet_id, category_id, recurring_id, type, amount, admin_fee, merchant, notes, transaction_date, source, status, raw_text)
 		VALUES
-			($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'MANUAL','VERIFIED',$12)
+			($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'VERIFIED',$13)
 		RETURNING id,user_id,wallet_id,target_wallet_id,category_id,recurring_id,type,amount,admin_fee,merchant,notes,transaction_date,source,status,raw_text,created_at,updated_at
-	`, userID, req.WalletID, nullableUUID(req.TargetWalletID), nullableUUID(req.CategoryID), nullableUUID(req.RecurringID), req.Type, *req.Amount, adminFee, req.Merchant, req.Notes, *req.TransactionDate, req.RawText).
+	`, userID, req.WalletID, nullableUUID(req.TargetWalletID), nullableUUID(req.CategoryID), nullableUUID(req.RecurringID), req.Type, *req.Amount, adminFee, req.Merchant, req.Notes, *req.TransactionDate, req.Source, req.RawText).
 		StructScan(&t)
 
 	if err != nil {
