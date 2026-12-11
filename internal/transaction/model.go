@@ -41,6 +41,23 @@ type TransactionCreateRequest struct {
 	RawText         string           `json:"raw_text"`
 }
 
+// ShortcutIngestRequest dipakai parser webhook Apple Shortcuts. Berbeda dengan
+// TransactionCreateRequest, status boleh NEEDS_REVIEW dan nominal boleh 0 agar
+// transaksi yang gagal dibaca tetap masuk antrean verifikasi user.
+type ShortcutIngestRequest struct {
+	WalletID        *string          `json:"wallet_id"`
+	TargetWalletID  *string          `json:"target_wallet_id"`
+	CategoryID      *string          `json:"category_id"`
+	Type            string           `json:"type"`
+	Amount          decimal.Decimal  `json:"amount"`
+	Merchant        string           `json:"merchant"`
+	Source          string           `json:"source"`
+	Status          string           `json:"status"`
+	RawText         string           `json:"raw_text"`
+	TransactionDate *time.Time       `json:"transaction_date"`
+}
+
+
 type TransactionUpdateRequest struct {
 	WalletID        *string          `json:"wallet_id"`
 	TargetWalletID  *string          `json:"target_wallet_id"`

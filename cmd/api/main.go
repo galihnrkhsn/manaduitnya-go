@@ -8,7 +8,9 @@ import (
 	"manaduitnya-go/internal/database"
 	"manaduitnya-go/internal/mailer"
 	"manaduitnya-go/internal/middleware"
+	"manaduitnya-go/internal/parser"
 	quickpreset "manaduitnya-go/internal/quick_preset"
+	"manaduitnya-go/internal/recurring"
 	"manaduitnya-go/internal/transaction"
 	"manaduitnya-go/internal/user"
 	"manaduitnya-go/internal/wallet"
@@ -68,6 +70,8 @@ func main() {
 	userHandler := user.NewHandler(user.NewService(db))
 	transactionHandler := transaction.NewHandler(txSvc)
 	presetHandler := quickpreset.NewHandler(quickpreset.NewService(db, txSvc))
+	parserHandler := parser.NewHandler(parser.NewService(db, txSvc))
+	recurringHandler := recurring.NewHandler(recurring.NewService(db))
 
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Route("/auth", func(r chi.Router) {
@@ -75,6 +79,15 @@ func main() {
 			r.Post("/login", authHandler.Login)
 			r.Post("/verify-email", authHandler.VerifyEmail)
 			r.Post("/resend-verification", authHandler.ResendVerification)
+		})
+
+		// Webhook Apple Shortcuts hanya memakai X-API-Key, bukan JWT PWA.
+		r.Group(func(r chi.Router) {
+			r.Use(middleware.AuthAPIKey(db))
+			r.Route("/webhook", func(r chi.Router) {
+				r.Post("/shortcut/preview", parserHandler.Preview)
+				r.Post("/shortcut", parserHandler.Ingest)
+			})
 		})
 
 		r.Group(func(r chi.Router) {
@@ -121,11 +134,8 @@ func main() {
 				r.Post("/{id}/execute", presetHandler.Execute)
 			})
 
-			r.Group(func(r chi.Router) {
-				r.Use(middleware.AuthAPIKey(db))
-				r.Route("/webhook", func(r chi.Router) {
-
-				})
+			r.Route("/recurring-schedules", func(r chi.Router) {
+				r.Post("/create", recurringHandler.Create)
 			})
 		})
 	})

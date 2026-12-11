@@ -8,6 +8,7 @@ import (
 	"manaduitnya-go/pkg/apperror"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/shopspring/decimal"
@@ -83,6 +84,129 @@ func (s *Service) Create(ctx context.Context, userID string, req TransactionCrea
 
 	if err := applyBalanceDelta(ctx, tx, userID, t.Type, t.WalletID, t.TargetWalletID, t.Amount, t.AdminFee, 1); err != nil {
 		return nil, err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	return &t, nil
+}
+
+func nullableText(s string) any {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return nil
+	}
+
+	return trimmed
+}
+
+// CreateFromShortcut menyimpan hasil parser OCR/email. Saldo hanya diterapkan
+// bila status VERIFIED; status NEEDS_REVIEW/PENDING_CONFIRMATION disimpan
+// sebagai draf agar user melengkapinya lewat PATCH /transactions/{id}.
+func (s *Service) CreateFromShortcut(ctx context.Context, userID string, req ShortcutIngestRequest) (*Transaction, error) {
+	txType := strings.ToUpper(strings.TrimSpace(req.Type))
+	switch txType {
+	case "INCOME", "EXPENSE", "TRANSFER":
+	default:
+		return nil, apperror.New("tipe transaksi tidak valid (EXPENSE, INCOME, TRANSFER)")
+	}
+
+	status := strings.ToUpper(strings.TrimSpace(req.Status))
+	if status == "" {
+		status = "VERIFIED"
+	}
+	switch status {
+	case "VERIFIED", "NEEDS_REVIEW", "PENDING_CONFIRMATION":
+	default:
+		return nil, apperror.New("status transaksi tidak valid")
+	}
+
+	source := strings.ToUpper(strings.TrimSpace(req.Source))
+	if source == "" {
+		source = "SHORTCUT_OCR"
+	}
+	switch source {
+	case "MANUAL", "SHORTCUT_OCR", "SHORTCUT_EMAIL", "RECURRING", "RECONCILE", "QUICK_PRESET":
+	default:
+		return nil, apperror.New("sumber transaksi tidak valid")
+	}
+
+	if req.Amount.IsNegative() {
+		return nil, apperror.New("jumlah transaksi tidak boleh negatif")
+	}
+
+	transactionDate := time.Now()
+	if req.TransactionDate != nil {
+		transactionDate = *req.TransactionDate
+	}
+
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+
+	walletID := ""
+	if req.WalletID != nil {
+		walletID = strings.TrimSpace(*req.WalletID)
+	}
+	if walletID == "" {
+		// Dompet tidak terdeteksi parser: pakai dompet aktif pertama agar baris
+		// transaksi tetap bisa disimpan dan muncul di antrean verifikasi.
+		if err := tx.GetContext(ctx, &walletID, `
+			SELECT id
+			FROM wallets
+			WHERE user_id = $1
+			AND is_active = true
+			ORDER BY is_liquid DESC, created_at ASC
+			LIMIT 1
+		`, userID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil, apperror.New("dompet tidak ditemukan, buat dompet terlebih dahulu")
+			}
+			return nil, apperror.Wrap(err)
+		}
+		if status == "VERIFIED" {
+			status = "NEEDS_REVIEW"
+		}
+	}
+
+	if !req.Amount.IsPositive() && status == "VERIFIED" {
+		status = "NEEDS_REVIEW"
+	}
+
+	var targetWalletID *string
+	if txType == "TRANSFER" {
+		if req.TargetWalletID == nil || strings.TrimSpace(*req.TargetWalletID) == "" {
+			return nil, apperror.New("dompet tujuan transfer tidak terdeteksi")
+		}
+		targetID := strings.TrimSpace(*req.TargetWalletID)
+		if targetID == walletID {
+			return nil, apperror.New("dompet tujuan tidak boleh sama dengan dompet asal")
+		}
+		targetWalletID = &targetID
+	}
+
+	var t Transaction
+	err = tx.QueryRowxContext(ctx, `
+		INSERT INTO transactions
+			(user_id, wallet_id, target_wallet_id, category_id, type, amount, admin_fee, merchant, notes, transaction_date, source, status, raw_text)
+		VALUES
+			($1,$2,$3,$4,$5,$6,0,$7,$8,$9,$10,$11,$12)
+		RETURNING id,user_id,wallet_id,target_wallet_id,category_id,recurring_id,type,amount,admin_fee,merchant,notes,transaction_date,source,status,raw_text,created_at,updated_at
+	`, userID, walletID, nullableUUID(targetWalletID), nullableUUID(req.CategoryID), txType, req.Amount,
+		nullableText(req.Merchant), "Dicatat otomatis dari Apple Shortcuts", transactionDate, source, status, nullableText(req.RawText),
+	).StructScan(&t)
+	if err != nil {
+		return nil, apperror.Wrap(err)
+	}
+
+	if t.Status == "VERIFIED" {
+		if err := applyBalanceDelta(ctx, tx, userID, t.Type, t.WalletID, t.TargetWalletID, t.Amount, t.AdminFee, 1); err != nil {
+			return nil, err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

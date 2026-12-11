@@ -17,8 +17,7 @@ import (
 type contextKey string
 
 const (
-	UserIDKey   contextKey = "user_id"
-	UserRoleKey contextKey = "user_role"
+	UserIDKey contextKey = "user_id"
 )
 const RefreshedTokenHeader = "X-Refreshed-Token"
 
@@ -79,7 +78,6 @@ func AuthJWT(db *sqlx.DB, jwtSecret string, expireHours int, idleHours int) func
 			}
 
 			ctx := context.WithValue(r.Context(), UserIDKey, claims.UserID)
-			ctx = context.WithValue(ctx, UserRoleKey, claims.Role)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -93,29 +91,29 @@ func GetUserId(ctx context.Context) string {
 	return ""
 }
 
-func GetUserRole(ctx context.Context) string {
-	if val, ok := ctx.Value(UserRoleKey).(string); ok {
-		return strings.ToUpper(val)
-	}
-	return ""
-}
+// func GetUserRole(ctx context.Context) string {
+// 	if val, ok := ctx.Value(UserRoleKey).(string); ok {
+// 		return strings.ToUpper(val)
+// 	}
+// 	return ""
+// }
 
-func RequireRole(roles ...string) func(http.Handler) http.Handler {
-	allowed := make(map[string]struct{}, len(roles))
-	for _, role := range roles {
-		allowed[strings.ToUpper(strings.TrimSpace(role))] = struct{}{}
-	}
+// func RequireRole(roles ...string) func(http.Handler) http.Handler {
+// 	allowed := make(map[string]struct{}, len(roles))
+// 	for _, role := range roles {
+// 		allowed[strings.ToUpper(strings.TrimSpace(role))] = struct{}{}
+// 	}
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, ok := allowed[GetUserRole(r.Context())]; !ok {
-				response.Error(w, http.StatusForbidden, apperror.New("Anda tidak memiliki hak akses untuk aksi ini"))
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
+// 	return func(next http.Handler) http.Handler {
+// 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// 			if _, ok := allowed[GetUserRole(r.Context())]; !ok {
+// 				response.Error(w, http.StatusForbidden, apperror.New("Anda tidak memiliki hak akses untuk aksi ini"))
+// 				return
+// 			}
+// 			next.ServeHTTP(w, r)
+// 		})
+// 	}
+// }
 
 func AuthAPIKey(db *sqlx.DB) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
@@ -127,10 +125,9 @@ func AuthAPIKey(db *sqlx.DB) func(http.Handler) http.Handler {
 			}
 
 			var user struct {
-				ID   string `db:"id"`
-				Role string `db:"role"`
+				ID string `db:"id"`
 			}
-			err := db.GetContext(r.Context(), &user, `SELECT id, role FROM users WHERE shortcut_api_key = $1`, apiKey)
+			err := db.GetContext(r.Context(), &user, `SELECT id FROM users WHERE shortcut_api_key = $1`, apiKey)
 			if err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
 					response.Error(w, http.StatusUnauthorized, apperror.New("X-API-Key tidak valid"))
@@ -141,7 +138,6 @@ func AuthAPIKey(db *sqlx.DB) func(http.Handler) http.Handler {
 			}
 
 			ctx := context.WithValue(r.Context(), UserIDKey, user.ID)
-			ctx = context.WithValue(ctx, UserRoleKey, user.Role)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
