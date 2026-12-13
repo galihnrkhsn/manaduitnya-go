@@ -136,6 +136,8 @@ func main() {
 
 			r.Route("/recurring-schedules", func(r chi.Router) {
 				r.Post("/create", recurringHandler.Create)
+				r.Get("/", recurringHandler.GetAll)
+				r.Patch("/{id}/update", recurringHandler.Update)
 			})
 		})
 	})

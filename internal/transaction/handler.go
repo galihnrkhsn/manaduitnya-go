@@ -50,7 +50,7 @@ func (h *Handler) GetAll(w http.ResponseWriter, r *http.Request) {
 	page, _ := strconv.Atoi(query.Get("page"))
 	limit, _ := strconv.Atoi(query.Get("limit"))
 	startDate := query.Get("start_date")
-	endDate := query.Get("End_date")
+	endDate := query.Get("end_date")
 	search := query.Get("search")
 	_type := query.Get("type")
 	walletID := query.Get("wallet_id")
