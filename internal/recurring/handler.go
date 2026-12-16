@@ -104,3 +104,24 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 	response.Success(w, http.StatusOK, "berhasil", result)
 }
+
+func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
+	userID, ok := middleware.RequireUserID(w, r)
+	if !ok {
+		return
+	}
+
+	recurringID := chi.URLParam(r, "id")
+	if recurringID == "" {
+		response.Error(w, http.StatusBadRequest, apperror.New("jadwal tidak ditemukan"))
+		return
+	}
+
+	err := h.svc.Delete(r.Context(), userID, recurringID)
+	if err != nil {
+		response.Error(w, http.StatusInternalServerError, apperror.Wrap(err))
+		return
+	}
+
+	response.Success(w, http.StatusOK, "berhasil", nil)
+}

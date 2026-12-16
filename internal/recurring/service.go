@@ -190,3 +190,34 @@ func (s *Service) Update(ctx context.Context, UserID, recurringID string, req Re
 
 	return &r, nil
 }
+
+func (s *Service) Delete(ctx context.Context, userID, recurringID string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `
+		DELETE FROM recurring_schedules
+		WHERE id = $1
+		AND user_id = $2
+	`, recurringID, userID)
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+
+	rowAffected, err := res.RowsAffected()
+	if err != nil {
+		return apperror.Wrap(err)
+	}
+	if rowAffected == 0 {
+		return apperror.New("recurring tidak ditemukan")
+	}
+
+	if err := tx.Commit(); err != nil {
+		return apperror.Wrap(err)
+	}
+
+	return nil
+}
