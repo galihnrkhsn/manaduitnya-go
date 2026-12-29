@@ -77,7 +77,7 @@ func (w *Worker) ProcessDueSchedules(ctx context.Context) error {
 	query := `
 		SELECT id, user_id, title, wallet_id, category_id, amount, schedule_type, execution_mode,
 			billing_day, total_tenor, current_tenor, next_run_date
-		FROM manaduitnya.recurring_schedules
+		FROM recurring_schedules
 		WHERE status = 'ACTIVE' AND next_run_date <= $1::date
 		FOR UPDATE SKIP LOCKED
 	`
@@ -102,7 +102,7 @@ func (w *Worker) processOne(ctx context.Context, tx *sqlx.Tx, s dueSchedule) err
 
 		var balance decimal.Decimal
 		err := tx.GetContext(ctx, &balance, `
-			SELECT balance FROM manaduitnya.wallets
+			SELECT balance FROM wallets
 			WHERE id = $1 AND user_id = $2
 			FOR UPDATE
 		`, s.WalletID, s.UserID)
