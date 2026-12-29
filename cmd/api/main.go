@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"manaduitnya-go/internal/auth"
+	"manaduitnya-go/internal/budget"
 	"manaduitnya-go/internal/category"
 	"manaduitnya-go/internal/config"
 	"manaduitnya-go/internal/database"
@@ -74,6 +75,7 @@ func main() {
 	presetHandler := quickpreset.NewHandler(quickpreset.NewService(db, txSvc))
 	parserHandler := parser.NewHandler(parser.NewService(db, txSvc))
 	recurringHandler := recurring.NewHandler(recurring.NewService(db))
+	budgetHandler := budget.NewHandler(budget.NewService(db))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -146,6 +148,11 @@ func main() {
 				r.Get("/", recurringHandler.GetAll)
 				r.Patch("/{id}/update", recurringHandler.Update)
 				r.Delete("{id}/delete", recurringHandler.Delete)
+			})
+
+			r.Route("/budgets", func(r chi.Router) {
+				r.Get("/", budgetHandler.List)
+				r.Post("/create", budgetHandler.Upsert)
 			})
 		})
 	})
